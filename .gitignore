@@ -1,0 +1,47 @@
+# 本地环境与密钥（绝不提交真实密钥）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Java / Maven
+**/target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# Node / 前端
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.vite/
+frontend/playwright-report/
+frontend/test-results/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 运行期数据（上传原件、导出件、本地数据库卷、日志）
+logs/
+uploads/
+exports/
+data/
+*.log
+
+# 私有/授权受限资料（真实企业内部标准、真实评估数据一律不入库）
+docs/private/
+docs/requirements/原始需求.docx
+
+# IDE 与本地工具
+.idea/
+*.iml
+.vscode/
+!.vscode/extensions.json
+*.swp
+*.swo
+
+# 操作系统
+.DS_Store
+Thumbs.db
+desktop.ini
