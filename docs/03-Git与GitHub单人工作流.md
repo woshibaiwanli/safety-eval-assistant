@@ -2,7 +2,7 @@
 
 > 面向没有团队开发经验、第一次用 Git 做完整项目的人。你只需要记住一句话：**main 永远是可用的，所有改动都在短分支上完成，通过 PR 合并，每个里程碑打一个标签。**
 >
-> 当前状态：本地仓库已初始化（`main` 分支、初始提交、未配置远程）。GitHub 远程连接和首次推送，等你提供仓库地址并确认本方案后再执行。
+> 当前状态：本地仓库已接入 GitHub 私有仓库 `woshibaiwanli/safety-eval-assistant`（`main` 已推送并跟踪 `origin/main`，提交作者为 `woshibaiwanli`）。下文第 2–3 章的“远程连接”命令保留作参考；日常只需 `git switch -c feat/...` → 提交 → `git push -u origin <分支>` → 开 PR。
 
 ## 1. 本项目的分支与提交规则（先记结论）
 
