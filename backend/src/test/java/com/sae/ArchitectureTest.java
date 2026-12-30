@@ -1,6 +1,7 @@
 package com.sae;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.tngtech.archunit.base.DescribedPredicate;
@@ -13,35 +14,96 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 模块边界规则的起点（ArchUnit）。
+ * 模块边界（ArchUnit，CI 强制）。规划要求 6 条硬规则 + 白名单；M1 已有 auth/project/audit 三个业务模块，规则落到可执行代码：
  *
- * <p>规划要求 6 条硬规则 + 4 条白名单增补；M0 只有骨架，先落不依赖具体业务包的 3 条通用规则，
- * M1 起随模块出现逐个补齐（例如“只能依赖白名单模块”“ai/rule 不依赖业务模块”“外部调用只在 ai.infra”）。</p>
+ * <ul>
+ *   <li>R1 控制器只在 api 包；</li>
+ *   <li>R2 跨模块只能依赖对方 api 包（白名单见下面三条依赖规则；新增依赖必须先改这里并走评审）；</li>
+ *   <li>R3 common 不依赖任何业务模块；api 不直接依赖 infra；</li>
+ *   <li>R4 domain 纯净：只依赖 JDK 与 domain 类型（无 Spring/JDBC/Web/JSON）；</li>
+ *   <li>R5 @Transactional 只能出现在 app 层；</li>
+ *   <li>R6 外部调用只在 infra（ai.infra / file.infra 等）——随对应模块在 M2/M3 出现时补规则。</li>
+ * </ul>
  */
 @AnalyzeClasses(packages = "com.sae", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
-    /** 控制器只能出现在各模块的 api 包（外部入口收敛，便于统一鉴权/审计/问题详情）。 */
+    /** 所有模块都可依赖的框架/第三方包（业务模块之间的依赖不在此列，由下面三条规则单独约束）。 */
+    private static final String[] FRAMEWORK_PACKAGES = {
+            "java..", "javax..", "jakarta..", "org.springframework..", "org.slf4j..",
+            "io.swagger..", "tools.jackson..", "com.fasterxml..", "com.github.benmanes..", "com.sae"
+    };
+
+    private static String[] allowedFor(String module, String... whitelistedApis) {
+        String[] result = new String[whitelistedApis.length + 2 + FRAMEWORK_PACKAGES.length];
+        int i = 0;
+        result[i++] = "com.sae." + module + "..";
+        result[i++] = "com.sae.common..";
+        for (String api : whitelistedApis) {
+            result[i++] = api;
+        }
+        System.arraycopy(FRAMEWORK_PACKAGES, 0, result, i, FRAMEWORK_PACKAGES.length);
+        return result;
+    }
+
     @ArchTest
     static final ArchRule controllersLiveInApiPackages = classes()
             .that().areAnnotatedWith(RestController.class)
             .should().resideInAPackage("..api..");
 
-    /** domain 是纯 Java 领域规则：不得依赖 Web、持久化或框架事务。 */
     @ArchTest
-    static final ArchRule domainIsFrameworkFree = noClasses()
+    static final ArchRule domainIsFrameworkFree = classes()
             .that().resideInAPackage("..domain..")
-            .should().dependOnClassesThat(DescribedPredicate.describe("framework web/jdbc/tx types",
-                    (JavaClass c) -> c.getPackageName().startsWith("org.springframework.web")
-                            || c.getPackageName().startsWith("org.springframework.jdbc")
-                            || c.getPackageName().startsWith("org.apache.ibatis")
-                            || c.getPackageName().startsWith("com.baomidou.mybatisplus")))
+            .should().onlyDependOnClassesThat().resideInAnyPackage("java..", "com.sae..domain..")
             .allowEmptyShould(true);
 
-    /** 事务边界只在 app 层（domain 与 infra 不写 @Transactional）。 */
     @ArchTest
-    static final ArchRule transactionalOnlyInAppLayer = noClasses()
-            .that().resideOutsideOfPackage("..app..")
-            .should().beAnnotatedWith(Transactional.class)
+    static final ArchRule transactionalOnlyInAppLayer = methods()
+            .that().areAnnotatedWith(Transactional.class)
+            .should().beDeclaredInClassesThat().resideInAPackage("..app..")
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule apiMustNotDependOnInfra = noClasses()
+            .that().resideInAPackage("com.sae..api..")
+            .should().dependOnClassesThat().resideInAPackage("com.sae..infra..")
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule commonMustNotDependOnBusinessModules = noClasses()
+            .that().resideInAPackage("com.sae.common..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "com.sae.auth..", "com.sae.project..", "com.sae.audit..")
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule authModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.auth..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("auth", "com.sae.audit.api.."))
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule projectModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.project..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("project", "com.sae.auth.api..", "com.sae.audit.api.."))
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule auditModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.audit..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("audit"))
+            .allowEmptyShould(true);
+
+    /** 保留：确保 domain 不依赖事务注解所在包之外的东西（上面 domainIsFrameworkFree 已覆盖）。 */
+    @ArchTest
+    static final ArchRule noPersistenceApiLeaksIntoDomain = noClasses()
+            .that().resideInAPackage("..domain..")
+            .should().dependOnClassesThat(DescribedPredicate.describe("persistence/web types",
+                    (JavaClass c) -> c.getPackageName().startsWith("org.springframework.jdbc")
+                            || c.getPackageName().startsWith("jakarta.persistence")
+                            || c.getPackageName().startsWith("org.springframework.web")))
             .allowEmptyShould(true);
 }

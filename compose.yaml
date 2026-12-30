@@ -1,0 +1,31 @@
+# 本地开发依赖（M1 起）：PostgreSQL 16 + pgvector。
+# 后端与前端在宿主机直接运行（./mvnw spring-boot:run / npm run dev），只有数据库跑在容器里。
+# 后端 / Nginx 的镜像与 compose 服务在 M6 补齐（见 docs/00-项目规划.md 10.2）。
+# 用法：docker compose up -d postgres   （Ctrl+C 不会停容器；停止用 docker compose stop）
+
+name: safety-eval-assistant
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: sae-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SAE_DB_NAME:-sae}
+      POSTGRES_USER: ${SAE_DB_USERNAME:-sae}
+      POSTGRES_PASSWORD: ${SAE_DB_PASSWORD:-sae}
+      # 不加载额外初始化脚本：表结构与种子全部由 Flyway 管理（V1… + db/demo）
+      TZ: Asia/Shanghai
+    ports:
+      # 只绑定本机回环，不对局域网暴露数据库
+      - "127.0.0.1:${SAE_DB_PORT:-5432}:5432"
+    volumes:
+      - sae-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SAE_DB_USERNAME:-sae} -d ${SAE_DB_NAME:-sae}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  sae-pgdata:
