@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+### 新增
+
+- `docs/06-免费与安全基线.md`：软件许可与费用清单、AI 成本护栏、依赖来源/密钥/数据安全规则、绝对不花钱的降级路线。
+- `docs/07-DockerDesktop常用界面中英对照.md`：Docker Desktop 官方仅英文界面，提供常用菜单中英对照与命令速查（不使用第三方汉化包）。
+
+### 变更
+
+- `scripts/check-env.sh`：自动探测 `%LOCALAPPDATA%\Programs\DockerDesktop\resources\bin\docker.exe` 等常见安装位置，并区分“未安装”与“守护进程未启动”。
+- 本机 Maven 全局镜像由 `http://` 改为 `https://`（原配置备份为 `settings.xml.bak-20261230`），避免依赖下载走明文。
+
+### 说明
+
+- Docker Desktop 4.103.0 已安装（用户级安装，WSL2 后端）；引擎需用户从开始菜单手动启动（命令沙箱无法代为启动）。
+
 ## [0.0.1-m0] - 2026-12-30
 
 ### 新增

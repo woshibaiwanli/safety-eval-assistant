@@ -16,9 +16,11 @@
 | 4 | [`docs/03-Git与GitHub单人工作流.md`](docs/03-Git与GitHub单人工作流.md) | 面向零团队经验：分支、提交、PR、远程同步、标签与常见坑 |
 | 5 | [`docs/04-测试与验收计划-v1.0.md`](docs/04-测试与验收计划-v1.0.md) | 34 条关键用例、AI 评测 105 条口径与公式、安全/性能清单、12 条发布门禁、两份 UAT 脚本 |
 | 6 | [`docs/05-错误码约定.md`](docs/05-错误码约定.md) | Problem Details 响应形态、`SAE-<域>-<4位>` 命名规则与已冻结码值 |
-| 7 | [`docs/演示数据规格-v0.md`](docs/演示数据规格-v0.md) | 陆上风电合成演示场景：企业档案、合成标准条款、规则 `R-FIRE-001` 等、5 条演示问题 |
-| 8 | [`docs/adr/README.md`](docs/adr/README.md) | ADR-0001…0014 索引（架构决策记录） |
-| 9 | [`CHANGELOG.md`](CHANGELOG.md) | 每个版本的变更记录 |
+| 7 | [`docs/06-免费与安全基线.md`](docs/06-免费与安全基线.md) | 免费/开源许可与费用清单、AI 成本护栏、依赖来源与密钥规则 |
+| 8 | [`docs/07-DockerDesktop常用界面中英对照.md`](docs/07-DockerDesktop常用界面中英对照.md) | Docker Desktop 官方仅英文界面；常用菜单中英对照与命令 |
+| 9 | [`docs/演示数据规格-v0.md`](docs/演示数据规格-v0.md) | 陆上风电合成演示场景：企业档案、合成标准条款、规则 `R-FIRE-001` 等、5 条演示问题 |
+| 10 | [`docs/adr/README.md`](docs/adr/README.md) | ADR-0001…0014 索引（架构决策记录） |
+| 11 | [`CHANGELOG.md`](CHANGELOG.md) | 每个版本的变更记录 |
 
 ## 规划结论（一页版）
 
@@ -28,6 +30,7 @@
 - **范围**：MVP = M0–M3 + M5（知识库 + F1 匹配 + F3 规范化/扣分/复核台账 + F4 单条整改）；F2 条款解读（M4）为 MVP+；v1.0 = M0–M7。OCR、多行业、SSO、外部系统 API 对接放 P2。
 - **排期**：不作硬约束（练手项目，按里程碑完成即可）；人日估算只用于任务拆分与裁剪顺序。
 - **已确认决策（2026-12-29）**：D1 确认方案；D4 允许装 Docker Desktop；D5 代建并维护 GitHub 仓库；D6 只做陆上风电合成演示场景；D11 排期不设硬性期限。
+- **成本与安全前提（2026-12-30）**：尽量使用免费软件/服务且靠谱、实用、安全——核心链路全部免费开源；AI 默认 `STUB` 零成本，真实模型调用只在确认供应商与日预算后于 M3 启用；不用第三方改包（含 Docker 汉化包）；详见 [`docs/06-免费与安全基线.md`](docs/06-免费与安全基线.md)。
 - **仓库**：公开仓库 [`woshibaiwanli/safety-eval-assistant`](https://github.com/woshibaiwanli/safety-eval-assistant)（Public）；`main` 已开分支保护（需 PR、禁强推、禁删除、线性历史、含管理员）；提交作者 `woshibaiwanli`，邮箱使用 GitHub noreply。
 
 ## 里程碑进度
@@ -35,7 +38,7 @@
 | 里程碑 | 标签 | 状态 |
 |---|---|---|
 | M0 工程基座（骨架、依赖探针、CI、ADR、演示数据规格 v0） | `v0.0.1-m0` | 已完成（2026-12-30） |
-| M1 工程底座、认证与项目档案 | `v0.1.0-m1` | 下一步（需先装好 Docker Desktop） |
+| M1 工程底座、认证与项目档案 | `v0.1.0-m1` | 下一步（Docker Desktop 已安装，待从开始菜单启动并保持运行） |
 | M2 知识库与规则库 | `v0.2.0-m2` | 未开始 |
 | M3 检索、F1 匹配与评测 | `v0.3.0-m3` | 未开始 |
 | M4 F2 条款解读（MVP+） | `v0.4.0-m4` | 未开始 |
@@ -86,11 +89,11 @@ cd backend && ./mvnw -B -Dtest=OpenApiSnapshotTest -Dopenapi.write=true test
 
 ## 现在需要你做的事
 
-1. **安装 Docker Desktop（需要管理员授权）**：`winget install -e --id Docker.DockerDesktop`，在弹出的 UAC 窗口点“是”；装完启动一次，确认 `docker compose version` 可用。**装好后告诉我，我开始 M1**（数据库容器、Flyway 基线、Testcontainers 集成测试都要它）。
+1. **Docker Desktop 已装好，请从开始菜单启动并保持运行**（托盘鲸鱼图标为就绪状态）。装好后的那次启动是正常的，但之后它退出了；我所在的终端受沙箱限制，无法代为启动 Docker 引擎（启动时会写配置、调用 WSL，被沙箱拦住）。**你手动启动后告诉我一声，我就开始 M1**（数据库容器、Flyway 基线、认证与项目档案、Testcontainers 集成测试都要它）。界面只有英文（官方没有中文语言项），不建议装第三方汉化包；常用菜单对照见 [`docs/07-DockerDesktop常用界面中英对照.md`](docs/07-DockerDesktop常用界面中英对照.md)。
 2. 是否把系统 `JAVA_HOME` 长期改为 `D:\Java\jdk21` 由你决定（我没擅自改，避免影响你其他 Java 8 项目）；不改为每次跑后端前临时设置即可。
 3. 其余 D2/D3/D7–D10/D12–D18 未回复项按默认方案执行，有不同意见随时说。
 4. **不要在聊天里发 API Key、GitHub Token 或真实内部标准全文**；真实 Key 只在 M3 前由你本人写进本机 `.env`。
 
 ## 许可
 
-个人练习项目，暂未声明开源许可证；如需引用或复用请先联系作者。
+个人练习项目，暂未声明开源许可证；如需引用或复用请先联系作者。项目所用第三方软件/依赖的许可与费用清单见 [`docs/06-免费与安全基线.md`](docs/06-免费与安全基线.md)。
