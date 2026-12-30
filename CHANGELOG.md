@@ -4,6 +4,43 @@
 
 ## [Unreleased]
 
+## [0.2.0-m2] - 2026-12-30
+
+### 新增
+
+- 数据库迁移（Flyway `V3`–`V7`）：`V3__file_and_kb.sql`（`file_object`、`standard_document`、`standard_version`、`kb_clause`，含部分唯一索引、CHECK、`pg_trgm` 索引）、`V4__kb_chunk.sql`（`kb_chunk`，`char_start/char_end` 精确指向条款正文）、`V5__kb_chunk_embedding.sql`（`vector(1024)` 空表，M3 写入并建 HNSW 部分索引）、`V6__scoring_rule.sql`（一版本一行、同编码仅一个 PUBLISHED+current、区间/有效期 CHECK）、`V7__job.sql`（`job`/`job_item`，6 态 + 5 类任务白名单 + 幂等键部分唯一索引）。
+- 文件模块（`file`）：`FileStorage` 端口 + `LocalFileStorage`（sha256 命名、防路径穿越、临时文件 + 原子移动、幂等写、磁盘水位）；`FilePolicies`（kind 白名单、扩展名/魔数、20MB、PDF 200 页、文件名清理）；`FileAppService`（PDFBox 取页数、加密/损坏 PDF 允许入库但 `pageCount=null` 留给解析报 `SAE-KB-2004`、审计 `FILE_UPLOADED`）；`POST /api/files?kind=STANDARD_DOC|RULE_IMPORT`、`GET /api/files/{id}`、`GET /api/files/{id}/download`（ADMIN 任意、评估员仅本人上传，越权 404 `SAE-FILE-2001`；`nosniff`、`private, no-store`、RFC 5987 `Content-Disposition`）；multipart 超限处理器（413 `SAE-FILE-1002`）与 `spring.servlet.multipart` 配置。
+- 批量任务底座（`batch`）：`JobRepository`（`FOR UPDATE SKIP LOCKED` 领取、attempt fencing 的心跳/进度/收尾/重排、租约回收三态、`ON CONFLICT` 幂等提交）、`JobWorker`（有界线程池、启动回收 + 定时回收、自动心跳、重试 ≤3、`JobPermanentException` 不重试、协作式取消、`LeaseLostException` 不覆盖终态）、`JobAppService`（权限过滤、取消）、`JobController`（`GET /api/jobs`、`GET /api/jobs/{id}`、`POST /api/jobs/{id}/cancel`）；`JobHandler`/`JobContext` SPI 让 batch 不认识业务模块。
+- 标准知识库（`kb`）：题录/版本/条款全量接口（`/api/kb/documents`、`/{docId}`、`/{docId}/versions`、`/api/kb/versions/{vid}` 及 `/upload`、`/parse`、`/clauses`、`/apply-tags`、`/publish-check`、`/publish`、`/deactivate-preview`、`/deactivate`、`/reindex`、`/api/kb/clauses/{clauseId}` 的 PATCH/DELETE 与 `/split`、`/merge`）。
+  - 解析：`KB_PARSE` 异步任务（PDFBox/POI 抽取；`ClauseSplitter` 按“第X条 / X.Y[.Z]”初切并排除非条款行；条款级页码/字符偏移锚点；强制/推荐启发式）；扫描件/加密/无文本/无条款结构/损坏 → 版本 `parseState=FAILED` + `parseErrorCode=SAE-KB-2004` + 任务 `FAILED`；重复条款号防御性保留首次出现。
+  - 切片：`ChunkSplitter`（条款为最小单元；≤300 字整条 1 块；>300 字按段贪心 200–400 字、硬上限 600、<30 字零散段并入相邻；`content` 恒等于 `text_content.substring(charStart, charEnd)`；`embedding_text` 仅用于 M3 向量化）。
+  - 校对与发布：编辑/拆分/合并/删除/批量标签（`If-Match` 乐观锁，冲突 `SAE-KB-2005`，非草稿 `SAE-KB-2003`）；`PublishChecklist` 阻塞项（`NO_CLAUSES`、`BLANK_CLAUSE_NO`、`DUPLICATE_CLAUSE_NO`、`EMPTY_CONTENT`、`MISSING_DOMAIN_TAGS`、`MISSING_REVIEWER`、`MISSING_EFFECTIVE_DATE`）与警告（`CUSTOM_UNVERIFIED`、`NO_ANCHORS`、`UNSPECIFIED_MANDATORY`）；一次性 `checkToken`；发布写入不可变 `snapshot`、`is_current` 切换、旧版本自动 `SUPERSEDED`、切片落 `kb_chunk`、`index_version`；停用/替代预览（`affectedIssues=0`，M5 接入问题单后生效）+ 一次性确认令牌（`SAE-KB-2007`）；废止后条款 `INVALID`、切片 `REPEALED/SUPERSEDED`、默认列表不返回（`includeInactive=true` 可追溯）；自定义标准 `isCustomUnverified` 贯穿文档/版本/快照；草稿对评估员统一 404。
+- 评分规则（`rule`）：`RuleValidator`（FIXED/RANGE/STEP 分支、负分、`min>max`、阶梯连续/重叠/仅末档无上限、日期区间、编码格式）、`StepTierParser`（`1-2:1;3-:2` 文本与 JSON 两种语法）、`RuleImportRowParser` 与 `RuleFieldDiff`；`RuleAppService`（列表/详情/创建/更新/删除/新建版本/发布/停用；PATCH 未传不改、传 null 置空；旧 current 发布时自动 `DISABLED` 且不可原地改 `SAE-RULE-1003`）；`RuleImportService`（xlsx 表头映射、中文枚举/日期/布尔/阶梯解析、逐行错误、预览 CREATE/UPDATE_DRAFT/NEW_VERSION/UNCHANGED + changes、`commit=true` 遇错整批拒绝 `SAE-RULE-1002`、幂等重复导入全部 UNCHANGED）；导入模板生成（2 个 sheet）；`/api/rules` 全量端点与 `/import`、`/import-template`；评估员只读已发布当前版本。
+- 合成演示数据与一键导入（`demo`）：`backend/src/main/resources/db/demo/demo-data.sql`（6 章 44 条自拟合成条款 + 合成锚点 + 44 切片；3 条已发布规则 `R-FIRE-001`/`R-FIRE-002`/`R-STEP-001`；企业档案 `示范陆上风电场（合成）` 与项目 `SYN-WIND-001`）；`POST /api/admin/demo/import`（ADMIN，幂等清理后重建，`sae.demo.enabled=false` 时 403，审计 `DEMO_DATA_IMPORTED`）。
+- 前端：`api/{files,kb,rules,jobs,demo}.ts`、`types/{kb,rule,job}.ts`、`utils/{kb,rule,job}.ts`、`composables/useJobPolling.ts`；`KnowledgeBaseView`（新建题录、导入演示数据、未官方核验标签、筛选分页）、`DocumentDetailView`（题录编辑、版本表、新建版本）、`VersionReviewView`（版本信息、上传解析 + 任务轮询、条款列表与编辑/拆分/合并/删除/批量标签、发布校验清单与定位、发布、停用/替代、重建切片、评估员只读）、`RulesView`（规则列表/表单/阶梯编辑器/发布/停用/新建版本/只读详情/Excel 导入对话框）及 `components/kb/*`、`components/rule/*`；路由与菜单按角色控制（规则库仅 ADMIN）。
+- 测试（后端共 217 个，全部通过）：新增单测 `FilePoliciesTest`(10)、`KbClauseSplitterTest`(11)、`KbChunkSplitterTest`(10)、`KbPublishChecklistTest`(10)、`RuleValidatorTest`(17)、`StepTierParserTest`(7)、`RuleImportRowParserTest`(9)、`RuleFieldDiffTest`(4)；集成 `FileIT`(10)、`BatchJobIT`(13)、`DemoDataIT`(9)、`DemoDataDisabledIT`(1)、`KbDocumentIT`(6)、`KbParseIT`(8，含 20 页 PDF 解析 <10s 计时断言)、`KbPublishIT`(7)、`KbClauseEditIT`(7)、`RuleIT`(10)、`RuleImportIT`(6)；ArchUnit 规则扩至 14 条（file/batch/kb/rule/demo 依赖白名单）。前端 Vitest 89 个（含 `api/kb.spec.ts`、`api/rules.spec.ts`、`utils/*.spec.ts`、`useJobPolling.spec.ts`）。
+- 文档：`docs/05-错误码约定.md` 补 FILE/KB/RULE/JOB 码值；`docs/演示数据规格-v0.md` 更新为 M2 落库实际数据；新增 `docs/08-M2验收记录.md`；重新生成 `docs/api/openapi.json`（45 路径 / 57 操作）。
+
+### 变更
+
+- `ErrorCode` 新增 `KB-2006`（题录/版本乐观锁冲突）、`JOB-2003`（终态任务不可取消），并调整 `FILE-1001`/`RULE-1002` 等语义到 M2 定稿口径（见 `docs/05`）。
+- `application.yml`：`sae.job.*`（池/租约/心跳/重试/轮询/回收间隔）、`sae.demo.enabled`、`spring.servlet.multipart.max-file-size/max-request-size`（默认 20MB/25MB，与 `sae.file.max-upload-mb` 联动）。
+- `AuditActions` 新增 FILE/KB/RULE/JOB/DEMO 动作常量；`IntegrationTestBase` 测试放宽磁盘水位（`sae.file.disk-watermark=0.999`）并缩短任务轮询/回收间隔，`TestApi` 增加 `multipart`/`delete`/`awaitJob`。
+- 演示数据导入 SQL 的删除顺序为 `kb_chunk_embedding → kb_chunk → scoring_rule → kb_clause → standard_version → standard_document → project → enterprise_profile`（按外键依赖）。
+
+### 修复
+
+- `POST /api/kb/versions/{vid}/parse` 对同一 `Idempotency-Key` 重复提交会回同一 job，但会把已解析版本的 `parseState` 重置为 `QUEUED`（M2 未处理该边界，前端成功后不重放同 key；M3 视需要收敛）。
+
+### 已知限制（M2 时点）
+
+- HNSW 向量索引未在 V5 创建：`kb_chunk_embedding` 为空表，M3 锁定 embedding 模型后按 `embedding_model_id` 建 HNSW 部分索引并写入向量。
+- 停用/替代预览的受影响问题单/台账数在 M2 恒为 0（问题单与台账表 M5 才出现，届时接入真实统计）。
+- 解析只支持文本型 PDF 与 `.docx`；扫描件/OCR 不支持（按规划放 P2）；PDF 中文字体依赖源文件内嵌 ToUnicode 映射。
+- 认证/会话/任务队列仍为单实例内存 + 数据库；M6 之前不引 Redis/MQ（ADR-0008/0009/0014）。
+- 前端页面交互只做了工具函数/API 封装/轮询单测，未做组件级自动化测试与浏览器 E2E（M7 视需要补 Playwright）。
+- `scoring_rule` 只做规则库与版本发布，确定性扣分求值（规则引擎）在 M5 实现。
+
 ## [0.1.0-m1] - 2026-12-30
 
 ### 新增
