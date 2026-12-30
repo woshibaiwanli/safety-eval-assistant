@@ -1,0 +1,67 @@
+/**
+ * 设计令牌（M1 落地基础部分：主色 / 背景 / 文字 / 语义色）
+ * 取自 phase2-frontend §5.1，此处按可落地的部分落成 CSS 变量，后续里程碑可继续补充。
+ */
+:root {
+  /* 品牌与中性色 */
+  --sa-color-primary: #2563eb;
+  --sa-bg-page: #f5f7fa;
+  --sa-bg-card: #ffffff;
+  --sa-bg-header: #ffffff;
+  --sa-bg-hover: #eff6ff;
+  --sa-border: #e5e7eb;
+  --sa-text-primary: #0f172a;
+  --sa-text-secondary: #64748b;
+
+  /* 语义色：三类信息来源与状态 */
+  --sa-original-text: #1e40af;
+  --sa-original-bg: #eff6ff;
+  --sa-original-border: #93c5fd;
+  --sa-rule-text: #6d28d9;
+  --sa-rule-bg: #f5f3ff;
+  --sa-rule-border: #c4b5fd;
+  --sa-ai-text: #b45309;
+  --sa-ai-bg: #fffbeb;
+  --sa-ai-border: #fcd34d;
+  --sa-danger: #dc2626;
+  --sa-danger-bg: #fef2f2;
+  --sa-danger-border: #fecaca;
+  --sa-success: #16a34a;
+
+  /* 断点基线（最小 1280 宽，1440 基准） */
+  --sa-min-width: 1280px;
+
+  /* Element Plus 主题变量覆盖 */
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #93c5fd;
+  --el-color-primary-light-7: #bfdbfe;
+  --el-color-primary-light-8: #dbeafe;
+  --el-color-primary-light-9: #eff6ff;
+  --el-color-primary-dark-2: #1d4ed8;
+  --el-color-danger: #dc2626;
+  --el-color-success: #16a34a;
+  --el-border-radius-base: 4px;
+  --el-font-size-base: 14px;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: var(--sa-min-width);
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--sa-text-primary);
+  background: var(--sa-bg-page);
+}
+
+.el-card {
+  --el-card-padding: 16px;
+  border-radius: 8px;
+}

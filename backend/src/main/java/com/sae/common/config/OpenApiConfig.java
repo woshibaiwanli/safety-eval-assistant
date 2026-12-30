@@ -15,8 +15,8 @@ public class OpenApiConfig {
     public OpenAPI saeOpenApi() {
         return new OpenAPI().info(new Info()
                 .title("安全评估助手 API")
-                .version("0.0.1-m0")
-                .description("统一前缀 /api；成功 2xx + 资源体，失败 application/problem+json（RFC 9457 + code + traceId）。"
-                        + "M0 仅有骨架端点，其余在 M1–M6 按里程碑加入。"));
+                .version("0.1.0-m1")
+                .description("统一前缀 /api；成功 2xx + 资源体，失败 application/problem+json（RFC 9457 + code + traceId + fieldErrors）。"
+                        + "M1 已实现认证/CSRF/RBAC、用户管理、项目与企业档案、审计查询；其余模块按里程碑加入。"));
     }
 }

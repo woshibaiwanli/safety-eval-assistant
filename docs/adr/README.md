@@ -8,7 +8,7 @@ M0 已按规划 `docs/00-项目规划.md` 第 4 章的基线把 14 条决策落�
 |---|---|
 | [ADR-0001](ADR-0001-模块化单体.md) | 模块化单体：单 Maven 模块 + 12 个业务包 + ArchUnit |
 | [ADR-0002](ADR-0002-PostgreSQL统一存储.md) | PostgreSQL 16 + pgvector + pg_trgm 单库统一存储（业务 + 关键词 + 向量） |
-| [ADR-0003](ADR-0003-MyBatis-Plus加手写SQL.md) | MyBatis-Plus 单表 CRUD + 手写 SQL（检索/统计/批量） |
+| [ADR-0003](ADR-0003-MyBatis-Plus加手写SQL.md) | ~~MyBatis-Plus 单表 CRUD + 手写 SQL~~ → **已替代**：见 ADR-0015（`JdbcClient` + 手写 SQL） |
 | [ADR-0004](ADR-0004-规则引擎算分.md) | 扣分与等级只由确定性规则引擎计算，LLM 不产出分值 |
 | [ADR-0005](ADR-0005-人工复核门禁与三类信息分栏.md) | AI 产物默认草稿；人工确认才入台账；原文/规则/AI 推演分栏 |
 | [ADR-0006](ADR-0006-本地文件卷与存储端口.md) | 本地文件卷 + `FileStorage` 端口 |
@@ -20,6 +20,7 @@ M0 已按规划 `docs/00-项目规划.md` 第 4 章的基线把 14 条决策落�
 | [ADR-0012](ADR-0012-向量空间按模型隔离.md) | 向量空间按 embedding 模型隔离；换模型重建索引 |
 | [ADR-0013](ADR-0013-ProblemDetails与错误码.md) | Problem Details（RFC 9457）+ `SAE-*` 错误码，不做外层包装 |
 | [ADR-0014](ADR-0014-内存会话与延后SpringSession.md) | 会话用容器内存 `HttpSession`；Spring Session JDBC 延后 |
+| [ADR-0015](ADR-0015-持久层用JdbcClient手写SQL.md) | 持久层改用 Spring `JdbcClient` + 手写参数化 SQL（替代 ADR-0003） |
 
 新增 ADR：复制以下模板，编号顺延，并在上表补一行；被替代的 ADR 把状态改为“已替代（被 ADR-000Y 替代）”，不删除原文。
 

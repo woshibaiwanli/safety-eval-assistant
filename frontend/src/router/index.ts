@@ -1,15 +1,120 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { setUnauthorizedHandler } from '@/api/http';
+import { useAuthStore } from '@/stores/auth';
+import { safeRedirect } from '@/utils/redirect';
+import type { Role } from '@/types';
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** 免登录页面：登录、403、404 */
+    public?: boolean;
+    title?: string;
+    /** 需要具备的角色（M1 暂未使用，M6 系统管理页用） */
+    roles?: Role[];
+  }
+}
+
+const APP_NAME = '安全评估助手';
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      path: '/login',
+      name: 'login',
+      component: () => import('@/views/LoginView.vue'),
+      meta: { public: true, title: '登录' },
+    },
+    {
       path: '/',
-      name: 'home',
-      component: () => import('@/views/HomeView.vue'),
-      meta: { title: '安全评估助手' },
+      component: () => import('@/layouts/AppLayout.vue'),
+      children: [
+        { path: '', redirect: '/projects' },
+        {
+          path: 'workbench',
+          name: 'workbench',
+          component: () => import('@/views/WorkbenchView.vue'),
+          meta: { title: '工作台' },
+        },
+        {
+          path: 'projects',
+          name: 'projects',
+          component: () => import('@/views/ProjectsView.vue'),
+          meta: { title: '项目' },
+        },
+        {
+          path: 'projects/:id',
+          name: 'project-detail',
+          component: () => import('@/views/ProjectDetailView.vue'),
+          meta: { title: '项目详情' },
+        },
+      ],
+    },
+    {
+      path: '/403',
+      name: 'forbidden',
+      component: () => import('@/views/ForbiddenView.vue'),
+      meta: { public: true, title: '无访问权限' },
+    },
+    {
+      path: '/404',
+      name: 'not-found',
+      component: () => import('@/views/NotFoundView.vue'),
+      meta: { public: true, title: '页面不存在' },
+    },
+    {
+      // 未匹配的路径直接渲染 404，保留原 URL 便于用户反馈
+      path: '/:pathMatch(.*)*',
+      component: () => import('@/views/NotFoundView.vue'),
+      meta: { public: true, title: '页面不存在' },
     },
   ],
+});
+
+router.beforeEach(async (to) => {
+  document.title = to.meta.title ? `${to.meta.title} · ${APP_NAME}` : APP_NAME;
+  const auth = useAuthStore();
+
+  if (to.meta.public) {
+    if (to.name === 'login') {
+      // 已登录用户访问登录页直接送回站内，先确认一次登录态
+      if (!auth.loaded) {
+        await auth.fetchMe();
+      }
+      if (auth.user) {
+        const redirect = safeRedirect(to.query.redirect);
+        return { path: redirect ?? '/projects' };
+      }
+    }
+    return true;
+  }
+
+  if (!auth.loaded) {
+    await auth.fetchMe();
+  }
+  if (!auth.user) {
+    return { name: 'login', query: { redirect: to.fullPath } };
+  }
+  const requiredRoles = to.meta.roles;
+  if (requiredRoles && requiredRoles.length > 0) {
+    const allowed = requiredRoles.some((role) => auth.user?.roles.includes(role));
+    if (!allowed) {
+      return { name: 'forbidden' };
+    }
+  }
+  // mustChangePassword 不在这里拦截：进入布局后由不可关闭的改密对话框处理，避免路由死循环
+  return true;
+});
+
+// 401 统一处理：清本地状态并带 redirect 回登录页（避免在 http.ts 里直接依赖 store/router）
+setUnauthorizedHandler(() => {
+  const auth = useAuthStore();
+  auth.resetLocal();
+  const current = router.currentRoute.value;
+  if (current.name === 'login') {
+    return;
+  }
+  void router.replace({ name: 'login', query: { redirect: current.fullPath } });
 });
 
 export default router;
