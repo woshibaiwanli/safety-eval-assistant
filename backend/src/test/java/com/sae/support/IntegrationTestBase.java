@@ -72,6 +72,9 @@ public abstract class IntegrationTestBase {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("sae.file.storage-root", TEST_UPLOAD_DIR::toString);
         registry.add("sae.demo.enabled", () -> "false");
+        // 测试机（本机 C: 盘与 CI 虚拟机）磁盘水位可能高于 90%：测试放宽水位阈值，避免“磁盘不足”误伤上传用例；
+        // 生产默认仍为 0.9（application.yml）。需要验证水位拦截的用例自行用类级 @TestPropertySource 覆盖。
+        registry.add("sae.file.disk-watermark", () -> "0.999");
         // 测试里把轮询/回收间隔缩短，任务用例不用等 30 秒
         registry.add("sae.job.poll-interval-ms", () -> "100");
         registry.add("sae.job.recovery-interval-ms", () -> "500");
