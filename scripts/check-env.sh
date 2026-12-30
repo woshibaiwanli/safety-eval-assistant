@@ -87,20 +87,27 @@ else
 fi
 
 # ---------- Docker ----------
-if command -v docker >/dev/null 2>&1; then
-  pass "docker: $(docker --version 2>/dev/null | head -1)"
-  if docker compose version >/dev/null 2>&1; then
-    pass "docker compose: $(docker compose version 2>/dev/null | head -1)"
+# Docker Desktop 按用户安装时默认不进入已有终端的 PATH，这里补几个常见位置（只读探测）。
+DOCKER_BIN=""
+for cand in "$(command -v docker 2>/dev/null || true)" \
+            "${LOCALAPPDATA:-$HOME/AppData/Local}/Programs/DockerDesktop/resources/bin/docker.exe" \
+            "/c/Program Files/Docker/Docker/resources/bin/docker.exe"; do
+  [ -n "$cand" ] && [ -x "$cand" ] && { DOCKER_BIN="$cand"; break; }
+done
+if [ -n "$DOCKER_BIN" ]; then
+  pass "docker: $("$DOCKER_BIN" --version 2>/dev/null | head -1)（$DOCKER_BIN）"
+  if "$DOCKER_BIN" compose version >/dev/null 2>&1; then
+    pass "docker compose: $("$DOCKER_BIN" compose version 2>/dev/null | head -1)"
   else
     warnp "docker compose 不可用"
   fi
-  if docker info >/dev/null 2>&1; then
-    pass "Docker 守护进程运行中"
+  if "$DOCKER_BIN" info >/dev/null 2>&1; then
+    pass "Docker 守护进程运行中：$("$DOCKER_BIN" info --format '{{.ServerVersion}} / {{.OSType}} / CPU {{.NCPU}} / 内存 {{.MemTotal}} 字节' 2>/dev/null)"
   else
-    warnp "Docker 守护进程未运行（启动 Docker Desktop 后再试）"
+    warnp "Docker 守护进程未运行：请从开始菜单手动启动 Docker Desktop，等托盘图标就绪后重跑本脚本"
   fi
 else
-  warnp "未安装 Docker Desktop：M1 的 Testcontainers 集成测试与 M6 的 Compose 部署需要它；M0 后端单元/切片测试不依赖 Docker"
+  warnp "未找到 Docker Desktop：M1 的 Testcontainers 集成测试与 M6 的 Compose 部署需要它；M0 后端单元/切片测试不依赖 Docker"
 fi
 
 # ---------- 上游网络（仅提示） ----------
@@ -116,5 +123,5 @@ if [ "$fail" -gt 0 ]; then
   echo "结果：未通过（请先解决 FAIL 项）"
   exit 1
 fi
-echo "结果：通过（WARN 项不阻塞 M0；Docker 请在 M1 前装好）"
+echo "结果：通过（WARN 项不阻塞 M0；M1 开始前请确认 Docker 守护进程运行中）"
 exit 0
