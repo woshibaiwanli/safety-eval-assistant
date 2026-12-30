@@ -1,0 +1,11 @@
+spring:
+  # 冒烟测试不连接数据库：只验证 Web/安全/依赖装配能起来（真实数据库集成测试在 M1 用 Testcontainers 进行）
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+  flyway:
+    enabled: false
+
+sae:
+  ai:
+    mode: STUB

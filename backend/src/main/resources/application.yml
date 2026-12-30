@@ -1,0 +1,84 @@
+spring:
+  application:
+    name: safety-eval-assistant
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  datasource:
+    url: jdbc:postgresql://${SAE_DB_HOST:localhost}:${SAE_DB_PORT:5432}/${SAE_DB_NAME:sae}
+    username: ${SAE_DB_USERNAME:sae}
+    password: ${SAE_DB_PASSWORD:sae}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+  flyway:
+    enabled: ${SAE_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+  # M0–M2 不调用真实模型：关闭 Spring AI 自动装配的模型；M3 起由 ai 模块的适配器按 sae.ai.mode 接管
+  ai:
+    model:
+      chat: none
+      embedding: none
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+    openai:
+      # 仅用于让自动装配在 STUB 模式下不因缺少 Key 启动失败；真实调用走 ai 模块自己的适配器与 .env
+      api-key: ${AI_API_KEY:stub-key-not-used}
+
+server:
+  port: ${SERVER_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+sae:
+  ai:
+    mode: ${SAE_AI_MODE:STUB}
+    connect-timeout-ms: ${SAE_AI_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${SAE_AI_READ_TIMEOUT_MS:25000}
+    sync-hard-timeout-ms: ${SAE_AI_SYNC_HARD_TIMEOUT_MS:60000}
+    max-attempts: ${SAE_AI_MAX_ATTEMPTS:2}
+    per-user-concurrency: ${SAE_AI_PER_USER_CONCURRENCY:1}
+    max-output-tokens: ${SAE_AI_MAX_OUTPUT_TOKENS:1500}
+    daily-token-budget: ${SAE_AI_DAILY_TOKEN_BUDGET:500000}
+    daily-call-limit: ${SAE_AI_DAILY_CALL_LIMIT:300}
+    cache-enabled: ${SAE_AI_CACHE_ENABLED:true}
+    embedding-dim: ${SAE_AI_EMBEDDING_DIM:1024}
+    chat-model: ${SAE_AI_CHAT_MODEL:}
+    embedding-model: ${SAE_AI_EMBEDDING_MODEL:}
+  security:
+    session-timeout-min: ${SAE_SECURITY_SESSION_TIMEOUT_MIN:30}
+    login-max-failures: ${SAE_SECURITY_LOGIN_MAX_FAILURES:5}
+    lock-minutes: ${SAE_SECURITY_LOCK_MINUTES:15}
+  file:
+    storage-root: ${SAE_FILE_STORAGE_ROOT:./data/uploads}
+    max-upload-mb: ${SAE_FILE_MAX_UPLOAD_MB:20}
+    max-pdf-pages: ${SAE_FILE_MAX_PDF_PAGES:200}
+    max-xlsx-rows: ${SAE_FILE_MAX_XLSX_ROWS:2000}
+    disk-watermark: ${SAE_FILE_DISK_WATERMARK:0.9}
+  export:
+    ttl-hours: ${SAE_EXPORT_TTL_HOURS:720}
+  job:
+    default-rows-per-batch: ${SAE_JOB_DEFAULT_ROWS_PER_BATCH:100}
+    max-rows-per-batch: ${SAE_JOB_MAX_ROWS_PER_BATCH:200}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    enabled: ${SAE_OPENAPI_ENABLED:true}
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: ${SAE_SWAGGER_ENABLED:true}
+    path: /swagger-ui.html
