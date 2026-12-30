@@ -31,7 +31,8 @@ class ArchitectureTest {
     /** 所有模块都可依赖的框架/第三方包（业务模块之间的依赖不在此列，由下面三条规则单独约束）。 */
     private static final String[] FRAMEWORK_PACKAGES = {
             "java..", "javax..", "jakarta..", "org.springframework..", "org.slf4j..",
-            "io.swagger..", "tools.jackson..", "com.fasterxml..", "com.github.benmanes..", "com.sae"
+            "io.swagger..", "tools.jackson..", "com.fasterxml..", "com.github.benmanes..",
+            "org.apache.pdfbox..", "org.apache.poi..", "com.sae"
     };
 
     private static String[] allowedFor(String module, String... whitelistedApis) {
@@ -73,7 +74,8 @@ class ArchitectureTest {
     static final ArchRule commonMustNotDependOnBusinessModules = noClasses()
             .that().resideInAPackage("com.sae.common..")
             .should().dependOnClassesThat().resideInAnyPackage(
-                    "com.sae.auth..", "com.sae.project..", "com.sae.audit..")
+                    "com.sae.auth..", "com.sae.project..", "com.sae.audit..", "com.sae.file..",
+                    "com.sae.kb..", "com.sae.rule..", "com.sae.batch..", "com.sae.demo..")
             .allowEmptyShould(true);
 
     @ArchTest
@@ -95,6 +97,44 @@ class ArchitectureTest {
             .that().resideInAPackage("com.sae.audit..")
             .should().onlyDependOnClassesThat()
             .resideInAnyPackage(allowedFor("audit"))
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule fileModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.file..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("file", "com.sae.auth.api..", "com.sae.audit.api.."))
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule batchModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.batch..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("batch", "com.sae.auth.api..", "com.sae.audit.api.."))
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule kbModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.kb..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("kb", "com.sae.auth.api..", "com.sae.file.api..",
+                    "com.sae.batch.api..", "com.sae.audit.api.."))
+            .allowEmptyShould(true);
+
+    @ArchTest
+    static final ArchRule ruleModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.rule..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("rule", "com.sae.auth.api..", "com.sae.audit.api..",
+                    "com.sae.file.api.."))
+            .allowEmptyShould(true);
+
+    /** 演示数据导入（db/demo 下的合成 SQL）：只做数据装载与审计，不依赖任何业务模块。 */
+    @ArchTest
+    static final ArchRule demoModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.demo..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("demo", "com.sae.auth.api..", "com.sae.audit.api.."))
             .allowEmptyShould(true);
 
     /** 保留：确保 domain 不依赖事务注解所在包之外的东西（上面 domainIsFrameworkFree 已覆盖）。 */

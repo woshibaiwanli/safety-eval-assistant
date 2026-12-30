@@ -48,6 +48,32 @@ const router = createRouter({
           component: () => import('@/views/ProjectDetailView.vue'),
           meta: { title: '项目详情' },
         },
+        {
+          path: 'kb',
+          name: 'knowledge-base',
+          component: () => import('@/views/KnowledgeBaseView.vue'),
+          meta: { title: '标准知识库' },
+        },
+        {
+          // 必须放在 kb/:docId 之前，避免 versions 被当作 docId
+          path: 'kb/versions/:versionId/review',
+          name: 'version-review',
+          component: () => import('@/views/VersionReviewView.vue'),
+          meta: { title: '条款校对' },
+        },
+        {
+          path: 'kb/:docId',
+          name: 'document-detail',
+          component: () => import('@/views/DocumentDetailView.vue'),
+          meta: { title: '标准详情' },
+        },
+        {
+          path: 'rules',
+          name: 'rules',
+          component: () => import('@/views/RulesView.vue'),
+          // 规则库仅 ADMIN 可见/可进；ASSESSOR 访问由全局守卫重定向到 /403
+          meta: { title: '评分规则库', roles: ['ADMIN'] },
+        },
       ],
     },
     {
