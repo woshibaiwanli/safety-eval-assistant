@@ -2,9 +2,13 @@ package com.sae;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sae.demo.app.DemoDataService;
 import com.sae.support.IntegrationTestBase;
 import com.sae.support.TestApi;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * 演示数据导入开关关闭时的行为（{@code sae.demo.enabled=false}，生产/受限环境口径）。
@@ -13,6 +17,18 @@ import org.junit.jupiter.api.Test;
  * {@code POST /api/admin/demo/import} 也应返回 403 SAE-AUTH-3003，detail 明确提示已关闭，且不得写入任何数据或审计。</p>
  */
 class DemoDataDisabledIT extends IntegrationTestBase {
+
+    @Autowired
+    private DemoDataService demoDataService;
+
+    /**
+     * 不依赖测试执行顺序：同上下文里若有别的测试把演示开关临时打开过，这里显式复位为关闭（与基类属性一致）。
+     * 同理 DemoDataIT / RuleIT 在 @AfterEach 里复位，双向兜底。
+     */
+    @BeforeEach
+    void ensureDemoImportDisabled() {
+        ReflectionTestUtils.setField(demoDataService, "enabled", false);
+    }
 
     private long count(String sql) {
         Long value = jdbcTemplate.queryForObject(sql, Long.class);

@@ -11,6 +11,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,15 @@ class DemoDataIT extends IntegrationTestBase {
     @BeforeEach
     void enableDemoImportForTestCase() {
         ReflectionTestUtils.setField(demoDataService, "enabled", true);
+    }
+
+    /**
+     * 关键：Spring 上下文在测试类之间共享，这个开关字段是单例上的实例状态。
+     * 不复位会污染同上下文的其它测试（曾导致 CI 上 DemoDataDisabledIT 偶发失败：依赖执行顺序）。
+     */
+    @AfterEach
+    void restoreDemoImportSwitch() {
+        ReflectionTestUtils.setField(demoDataService, "enabled", false);
     }
 
     private static final List<String> CHAPTER_TAGS =

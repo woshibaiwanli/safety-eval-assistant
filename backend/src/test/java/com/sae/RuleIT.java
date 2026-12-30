@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -31,6 +32,12 @@ class RuleIT extends IntegrationTestBase {
 
     @Autowired
     private DemoDataService demoDataService;
+
+    /** 演示开关是共享上下文单例上的字段：本类有用例临时打开，用例后必须复位，避免污染其它测试类（依赖执行顺序）。 */
+    @AfterEach
+    void restoreDemoImportSwitch() {
+        ReflectionTestUtils.setField(demoDataService, "enabled", false);
+    }
 
     private TestApi admin() throws Exception {
         TestApi api = newApi();
