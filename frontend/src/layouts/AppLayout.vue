@@ -12,12 +12,32 @@ const router = useRouter();
 const auth = useAuthStore();
 const meta = useMetaStore();
 
-const navItems = [
-  { path: '/workbench', label: '工作台' },
-  { path: '/projects', label: '项目' },
-];
+/** 菜单：规则库仅 ADMIN 可见 */
+const navItems = computed(() => {
+  const items = [
+    { path: '/workbench', label: '工作台' },
+    { path: '/projects', label: '项目' },
+    { path: '/kb', label: '知识库' },
+  ];
+  if (auth.hasRole('ADMIN')) {
+    items.push({ path: '/rules', label: '规则库' });
+  }
+  return items;
+});
 
-const activeNav = computed(() => (route.path.startsWith('/projects') ? '/projects' : route.path));
+const activeNav = computed(() => {
+  const path = route.path;
+  if (path.startsWith('/projects')) {
+    return '/projects';
+  }
+  if (path.startsWith('/kb')) {
+    return '/kb';
+  }
+  if (path.startsWith('/rules')) {
+    return '/rules';
+  }
+  return path;
+});
 
 const ROLE_LABELS: Record<string, string> = { ADMIN: '管理员', ASSESSOR: '评估员' };
 const roleText = computed(() => {
