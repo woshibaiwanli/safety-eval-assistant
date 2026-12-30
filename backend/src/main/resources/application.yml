@@ -88,6 +88,18 @@ sae:
   job:
     default-rows-per-batch: ${SAE_JOB_DEFAULT_ROWS_PER_BATCH:100}
     max-rows-per-batch: ${SAE_JOB_MAX_ROWS_PER_BATCH:200}
+    # 有界线程池 + DB 任务表（ADR-0008）：租约/心跳/重试/取消/启动回收
+    pool-core: ${SAE_JOB_POOL_CORE:2}
+    pool-max: ${SAE_JOB_POOL_MAX:4}
+    queue-capacity: ${SAE_JOB_QUEUE_CAPACITY:64}
+    lease-seconds: ${SAE_JOB_LEASE_SECONDS:60}
+    heartbeat-seconds: ${SAE_JOB_HEARTBEAT_SECONDS:15}
+    max-attempts: ${SAE_JOB_MAX_ATTEMPTS:3}
+    poll-interval-ms: ${SAE_JOB_POLL_INTERVAL_MS:500}
+    recovery-interval-ms: ${SAE_JOB_RECOVERY_INTERVAL_MS:30000}
+  demo:
+    # 演示数据一键导入接口（POST /api/admin/demo/import）总开关；生产可关闭
+    enabled: ${SAE_DEMO_ENABLED:true}
 
 management:
   endpoints:

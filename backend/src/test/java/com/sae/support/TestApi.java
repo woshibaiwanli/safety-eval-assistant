@@ -74,6 +74,46 @@ public class TestApi {
         return send(MockMvcRequestBuilders.put(url), true, body, ifMatch == null ? null : String.valueOf(ifMatch), true);
     }
 
+    public TestApi delete(String url, Integer ifMatch) throws Exception {
+        return send(MockMvcRequestBuilders.delete(url), true, null, ifMatch == null ? null : String.valueOf(ifMatch), true);
+    }
+
+    /** multipart/form-data 上传（字段名固定 file）；与其它写请求一样带 CSRF。 */
+    public TestApi multipart(String url, String filename, String contentType, byte[] content) throws Exception {
+        refreshCsrfIfNeeded();
+        var builder = MockMvcRequestBuilders.multipart(url)
+                .file(new org.springframework.mock.web.MockMultipartFile("file", filename, contentType, content))
+                .cookie(new Cookie("XSRF-TOKEN", csrfToken))
+                .header("X-XSRF-TOKEN", csrfToken);
+        if (session != null) {
+            builder.session(session);
+        }
+        MvcResult result = mvc.perform(builder).andReturn();
+        lastResult = result;
+        lastBody = new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+        attachSession(result);
+        return this;
+    }
+
+    private void refreshCsrfIfNeeded() throws Exception {
+        if (csrfToken == null) {
+            refreshCsrf();
+        }
+    }
+
+    private void attachSession(MvcResult result) {
+        try {
+            var refreshed = result.getRequest().getSession(false);
+            if (refreshed instanceof MockHttpSession mockSession) {
+                session = mockSession;
+            } else if (refreshed == null) {
+                session = null;
+            }
+        } catch (IllegalStateException ex) {
+            session = null;
+        }
+    }
+
     /** 不带 CSRF 的写请求：用于验证「缺 CSRF 必须 403 SAE-AUTH-3002」。 */
     public TestApi writeWithoutCsrf(MockHttpServletRequestBuilder builder, Object body) throws Exception {
         return send(builder, false, body, null, true);

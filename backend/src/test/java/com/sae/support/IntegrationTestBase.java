@@ -53,8 +53,16 @@ public abstract class IntegrationTestBase {
             .withUsername("sae")
             .withPassword("sae");
 
+    /** 测试用上传目录：所有集成测试共用（每次 Maven 运行新建一个临时目录，进程退出后由系统清理）。 */
+    private static final java.nio.file.Path TEST_UPLOAD_DIR;
+
     static {
         POSTGRES.start();
+        try {
+            TEST_UPLOAD_DIR = java.nio.file.Files.createTempDirectory("sae-test-uploads-");
+        } catch (java.io.IOException ex) {
+            throw new ExceptionInInitializerError(ex);
+        }
     }
 
     @DynamicPropertySource
@@ -62,6 +70,11 @@ public abstract class IntegrationTestBase {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("sae.file.storage-root", TEST_UPLOAD_DIR::toString);
+        registry.add("sae.demo.enabled", () -> "false");
+        // 测试里把轮询/回收间隔缩短，任务用例不用等 30 秒
+        registry.add("sae.job.poll-interval-ms", () -> "100");
+        registry.add("sae.job.recovery-interval-ms", () -> "500");
     }
 
     @Autowired
@@ -78,11 +91,27 @@ public abstract class IntegrationTestBase {
 
     @BeforeEach
     void resetDatabase() {
-        jdbcTemplate.execute("TRUNCATE TABLE audit_event, project, enterprise_profile, app_user RESTART IDENTITY CASCADE");
+        jdbcTemplate.execute("TRUNCATE TABLE audit_event, project, enterprise_profile, app_user,"
+                + " file_object, standard_document, standard_version, kb_clause, kb_chunk, kb_chunk_embedding,"
+                + " scoring_rule, job, job_item RESTART IDENTITY CASCADE");
         insertUser(ADMIN_USERNAME, ADMIN_HASH, "系统管理员", "ADMIN", false);
         insertUser(ASSESSOR_USERNAME, ASSESSOR_HASH, "演示评估员", "ASSESSOR", false);
         // 登录限速是进程内单例（生产语义），测试之间必须清空，否则互相污染
         loginThrottle.clear();
+    }
+
+    /** 轮询任务直到终态（SUCCEEDED/PARTIAL/FAILED/CANCELLED）；超时抛 AssertionError。 */
+    protected String awaitJob(TestApi api, String jobId, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            api.get("/api/jobs/" + jobId);
+            String state = api.json("$.state");
+            if (java.util.Set.of("SUCCEEDED", "PARTIAL", "FAILED", "CANCELLED").contains(state)) {
+                return state;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("任务 " + jobId + " 在 " + timeoutMs + "ms 内未结束");
     }
 
     protected long insertUser(String username, String passwordHash, String displayName, String role,
