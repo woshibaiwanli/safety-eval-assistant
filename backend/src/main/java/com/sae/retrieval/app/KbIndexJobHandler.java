@@ -30,7 +30,7 @@ import org.springframework.stereotype.Component;
  *   <li>payload：{@code {versionId}} 或 {@code {all:true}}（versionId 缺省视为 all）；</li>
  *   <li>目标版本 = {@code listIndexableVersions}；指定了 versionId 但列表为空 → {@link JobPermanentException}
  *       （SAE-KB-2003，版本不是已发布的现行版本）；</li>
- *   <li>先取各版本切片算总进度 {@code progressTotal}；每版本按 {@value #EMBED_BATCH_SIZE} 条一批调
+ *   <li>先取各版本切片算总进度 {@code progressTotal}；每版本按配置化批量（sae.ai.embedding-batch-size）一批调
  *       {@link AiGateway#embed}（purpose=EMBED_DOC，refType=KB_VERSION，refId=versionId），每批前检查取消、续租心跳，批后 advance；</li>
  *   <li>全部批次成功后生成 {@code indexVersion = kb-<vid>-<epochSecond>}，调
  *       {@link KbRetrievalPort#saveVersionEmbeddings} 在一个事务里落库（旧 active 停用 + 插新 + 回写版本索引字段）；</li>
@@ -45,17 +45,24 @@ public class KbIndexJobHandler implements JobHandler {
 
     private static final Logger log = LoggerFactory.getLogger(KbIndexJobHandler.class);
 
-    /** 单次 embed 条数上限（与 sae.ai.embedding-batch-size 默认值 32 及 AiGateway 的单次 ≤32 约束一致）。 */
-    static final int EMBED_BATCH_SIZE = 32;
     /** 向量维数（kb_chunk_embedding.embedding vector(1024)）。 */
     static final int EMBEDDING_DIM = 1024;
 
     private final KbRetrievalPort kbPort;
     private final AiGateway aiGateway;
 
-    public KbIndexJobHandler(KbRetrievalPort kbPort, AiGateway aiGateway) {
+    /**
+     * 单次 embed 条数上限：读 `sae.ai.embedding-batch-size`（默认 32）。
+     * 不能硬编码——OpenAI 兼容供应商的单次批量上限不一（如通义系 MaaS ≤25），
+     * 必须与 AiInvocationService.embed 的入参校验（1..embeddingBatchSize）使用同一配置，否则索引任务永久失败。
+     */
+    private final int embedBatchSize;
+
+    public KbIndexJobHandler(KbRetrievalPort kbPort, AiGateway aiGateway,
+                             @org.springframework.beans.factory.annotation.Value("${sae.ai.embedding-batch-size:32}") int embedBatchSize) {
         this.kbPort = kbPort;
         this.aiGateway = aiGateway;
+        this.embedBatchSize = embedBatchSize;
     }
 
     @Override
@@ -101,14 +108,14 @@ public class KbIndexJobHandler implements JobHandler {
                 continue;
             }
             Map<Long, float[]> vectors = new LinkedHashMap<>();
-            for (int from = 0; from < chunks.size(); from += EMBED_BATCH_SIZE) {
+            for (int from = 0; from < chunks.size(); from += embedBatchSize) {
                 if (ctx.cancelRequested()) {
                     // 协作式取消：未落库的批次直接放弃（不写半套向量）
                     log.info("KB_INDEX 任务被取消 jobId={} versionId={} 已完成批次 {} 条", ctx.jobId(), vid, from);
                     return;
                 }
                 ctx.heartbeat();
-                List<ChunkToEmbed> batch = new ArrayList<>(chunks.subList(from, Math.min(from + EMBED_BATCH_SIZE, chunks.size())));
+                List<ChunkToEmbed> batch = new ArrayList<>(chunks.subList(from, Math.min(from + embedBatchSize, chunks.size())));
                 List<String> texts = new ArrayList<>(batch.size());
                 for (ChunkToEmbed chunk : batch) {
                     texts.add(chunk.embeddingText() == null ? "" : chunk.embeddingText());
