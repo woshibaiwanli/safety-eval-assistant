@@ -28,7 +28,6 @@ import com.sae.kb.api.SearchFilter;
 import com.sae.project.api.ProfileReadPort;
 import com.sae.project.api.ProfileReadPort.ProfileSnapshot;
 import com.sae.retrieval.api.dto.LinkedRuleDto;
-import com.sae.retrieval.api.dto.RawScore;
 import com.sae.retrieval.api.dto.ScoreBreakdown;
 import com.sae.retrieval.api.dto.SearchItem;
 import com.sae.retrieval.api.dto.SearchRequest;
@@ -75,7 +74,7 @@ import org.springframework.stereotype.Service;
  *   <li>收尾：degraded/degradeReason、warnings 去重（按 code 保留首条）、suggestedActions；</li>
  *   <li>citations 与 items 对齐（quote 为条款原文，不截断；statusAtCitation = currentStatus = effectStatus）；</li>
  *   <li>分数（4 位小数）与分阶段耗时；</li>
- *   <li>写 retrieval_log（失败不阻断响应）→ 组装响应；rawScores 仅 /test 返回；</li>
+ *   <li>写 retrieval_log（失败不阻断响应）→ 组装响应；</li>
  *   <li>返回。除入参校验/项目 404 的 ApiException 外，内部异常一律就地降级，不返回 500。</li>
  * </ol>
  *
@@ -127,19 +126,14 @@ public class RetrievalAppService {
         this.glossary = glossary;
     }
 
-    /** POST /api/retrieval/search：不返回 rawScores（rawScores=null）。 */
+    /** POST /api/retrieval/search：混合检索 + 证据阈值 + 重排（M9 起不再有 /test 与 rawScores）。 */
     public SearchResponse search(Map<String, Object> body) {
-        return execute(body, false);
-    }
-
-    /** POST /api/retrieval/test（仅 ADMIN）：返回 rawScores（前 candidateLimit 条候选的原始分数）。 */
-    public SearchResponse testSearch(Map<String, Object> body) {
-        return execute(body, true);
+        return execute(body);
     }
 
     // ================================================================== 核心编排
 
-    private SearchResponse execute(Map<String, Object> body, boolean includeRawScores) {
+    private SearchResponse execute(Map<String, Object> body) {
         long t0 = System.nanoTime();
         CurrentUser actor = currentUserProvider.requireCurrent();
         Long actorId = parseUserId(actor);
@@ -496,27 +490,6 @@ public class RetrievalAppService {
         double threshold = properties.minEvidenceScore();
         ScopeStats scope = scopeStatsSafely(filter, safeEmbeddingModelId());
 
-        // rawScores：仅 /test 返回，取排序后的前 candidateLimit 条候选（按候选顺序）
-        List<RawScore> rawScores = null;
-        if (includeRawScores) {
-            rawScores = new ArrayList<>();
-            int limit = Math.min(properties.candidateLimit(), sorted.size());
-            for (int i = 0; i < limit; i++) {
-                ClauseCand c = sorted.get(i);
-                rawScores.add(new RawScore(
-                        String.valueOf(c.clauseId),
-                        c.representative.clauseNo(),
-                        String.valueOf(c.chunkId),
-                        EvidenceJudge.round4(c.representativeRrf),
-                        c.keywordRank,
-                        c.vectorRank,
-                        c.cosine == null ? null : EvidenceJudge.round4(c.cosine),
-                        c.keywordHits,
-                        c.matchedTerms,
-                        c.clauseEvidence));
-            }
-        }
-
         // ⑭ 写 retrieval_log（失败不阻断响应：retrievalLogId 置 null）
         int tookMs = (int) elapsedMs(t0);
         TimingDto timing = new TimingDto(normalizeMs, keywordMs, vectorMs, rerankMs, tookMs);
@@ -575,8 +548,7 @@ public class RetrievalAppService {
                 degraded,
                 degradeReason,
                 tookMs,
-                timing,
-                rawScores);
+                timing);
     }
 
     // ================================================================== 内部类型与工具

@@ -52,12 +52,8 @@ public final class AuditActions {
     public static final String RULE_DISABLED = "RULE_DISABLED";
     public static final String RULE_IMPORTED = "RULE_IMPORTED";
 
-    // 检索与 AI（M3）
-    public static final String RETRIEVAL_FEEDBACK_CREATED = "RETRIEVAL_FEEDBACK_CREATED";
+    // 检索与索引（M3）
     public static final String RETRIEVAL_INDEX_REQUESTED = "RETRIEVAL_INDEX_REQUESTED";
-
-    // 条款解读（M4）
-    public static final String INTERPRET_NOTE_CREATED = "INTERPRET_NOTE_CREATED";
 
     // 异步任务与演示数据
     public static final String JOB_CANCELLED = "JOB_CANCELLED";

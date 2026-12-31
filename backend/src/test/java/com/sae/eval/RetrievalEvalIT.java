@@ -763,7 +763,7 @@ class RetrievalEvalIT extends IntegrationTestBase {
             }
             md.append("\n");
         }
-        md.append("失败排查：按样本的 `aiCallId` 调 `GET /api/ai/calls/{aiCallId}` 看 prompt/model/耗时/降级原因；检索侧分数看 ADMIN `POST /api/retrieval/test` 的 `rawScores` 与 `timing`。\n\n");
+        md.append("失败排查：按样本的 `aiCallId` 调 `GET /api/ai/calls/{aiCallId}` 看 prompt/model/耗时/降级原因；检索侧分数看响应中的 `items[*].scoreBreakdown` 与 `timing`。\n\n");
 
         md.append("## 3 阈值与参数\n\n");
         md.append("| 参数 | 值 |\n|---|---|\n");
@@ -789,7 +789,7 @@ class RetrievalEvalIT extends IntegrationTestBase {
             if (!overlapOk) {
                 md.append("、输入重合率");
             }
-            md.append("；失败样本见 §2，先按 `aiCallId` 查模型调用记录与 `rawScores`。\n");
+            md.append("；失败样本见 §2，先按 `aiCallId` 查模型调用记录与检索响应中的 `scoreBreakdown`。\n");
             md.append("2. 调参顺序：召回（切分 → 编号归一化 → 术语表 → topN → 过滤）→ 拒答阈值（`top1-cosine-floor` / `min-evidence-score`，拒答正确率 ≥ 90% 与误拒率 ≤ 20% 同时达标才算收敛）→ 引用忠实度/合法率 → 排序质量；阈值只改 `application.yml`（`sae.retrieval.*`），不改黄金集期望值凑指标。\n");
             md.append("3. 修复后重跑 `./mvnw -B test -Dtest=RetrievalEvalIT -Deval.write=true`，全绿后再冻结 `baseline-v1.json`；真实模型评测仍待用户提供 Key 后进行。\n");
         }

@@ -14,8 +14,9 @@ import org.springframework.context.annotation.Import;
 
 /**
  * 检索与 F1 问题匹配集成测试（契约 §3.7 的 1–10 条）：演示数据导入 + KB_INDEX 自动索引 → 状态 → 混合检索 →
- * 条款号精确 Top1 → 库外拒答（recordSkipped 留痕）→ 过滤与入参校验 → 权限 → /test rawScores 与 timing →
- * 停用后不可搜 / includeHistory 可搜 → retrieval_log 落库字段 → ai_call_log 的 EMBED_DOC/EMBED_QUERY/F1_MATCH 记录。
+ * 条款号精确 Top1 → 库外拒答（recordSkipped 留痕）→ 过滤与入参校验 → 权限 → 停用后不可搜 / includeHistory 可搜 →
+ * retrieval_log 落库字段 → ai_call_log 的 EMBED_DOC/EMBED_QUERY/F1_MATCH 记录。
+ * （M9：原 /test（rawScores）与反馈相关用例随接口下线移除；timing 分解仍在 fireQuery 用例中断言。）
  *
  * <p>AiGateway 用测试假实现 {@link RetrievalTestAiConfig}（合并 ai 模块后可用 -Dsae.test.fake-ai=false 切真实 Stub）；
  * 阈值用 {@link RetrievalItBase} 的 0.35 覆盖（原因见基类注释）。</p>
@@ -115,7 +116,6 @@ class RetrievalIT extends RetrievalItBase {
         assertThat((Object) assessor.json("$.insufficientReason")).isNull();
         assertThat((Boolean) assessor.json("$.degraded")).isFalse();
         assertThat((Object) assessor.json("$.degradeReason")).isNull();
-        assertThat((Object) assessor.json("$.rawScores")).isNull();
         assertThat((String) assessor.json("$.retrievalLogId")).isNotBlank();
         assertThat((Double) assessor.json("$.threshold")).isEqualTo(0.35);
         assertThat((Double) assessor.json("$.topScore")).isEqualTo((Double) assessor.json("$.evidenceScore"));
@@ -304,7 +304,6 @@ class RetrievalIT extends RetrievalItBase {
         assertThat((Double) assessor.json("$.topScore")).isLessThan((Double) assessor.json("$.threshold"));
         assertThat((Integer) assessor.json("$.keywordHitCount")).isZero();
         assertThat((Double) assessor.json("$.top1Cosine")).isLessThan(0.5);
-        assertThat((Object) assessor.json("$.rawScores")).isNull();
         // 已检索范围仍返回（说明“查过哪些库”）
         assertThat((Integer) assessor.json("$.searchScope.documents")).isGreaterThanOrEqualTo(1);
         assertThat((Integer) assessor.json("$.searchScope.clauses")).isEqualTo(44);
@@ -417,7 +416,7 @@ class RetrievalIT extends RetrievalItBase {
     // ================================================================== 6. 权限
 
     @Test
-    void permissionsForSearchTestStatusIndexAndFeedback() throws Exception {
+    void permissionsForSearchStatusAndIndex() throws Exception {
         TestApi admin = admin();
         String vid = importDemoAndAwaitIndex(admin);
         TestApi assessor = assessor();
@@ -426,9 +425,7 @@ class RetrievalIT extends RetrievalItBase {
         assessor.post("/api/retrieval/search", Map.of("query", FIRE_QUERY));
         assertThat(assessor.response().getStatus()).isEqualTo(200);
 
-        // ASSESSOR 访问 ADMIN 端点 → 403 SAE-AUTH-3003
-        assessor.post("/api/retrieval/test", Map.of("query", FIRE_QUERY));
-        assertProblem(assessor, 403, "SAE-AUTH-3003");
+        // ASSESSOR 访问 ADMIN 端点（/status、/index）→ 403 SAE-AUTH-3003
         assessor.get("/api/retrieval/status");
         assertProblem(assessor, 403, "SAE-AUTH-3003");
         assessor.post("/api/retrieval/index", Map.of());
@@ -436,11 +433,13 @@ class RetrievalIT extends RetrievalItBase {
         assessor.post("/api/retrieval/index", Map.of("versionId", vid));
         assertProblem(assessor, 403, "SAE-AUTH-3003");
 
-        // ADMIN 可用 /test 与 /status
-        admin.post("/api/retrieval/test", Map.of("query", FIRE_QUERY));
+        // ADMIN 可用 /search（200）、/status（200）、/index（202）
+        admin.post("/api/retrieval/search", Map.of("query", FIRE_QUERY));
         assertThat(admin.response().getStatus()).isEqualTo(200);
         admin.get("/api/retrieval/status");
         assertThat(admin.response().getStatus()).isEqualTo(200);
+        admin.post("/api/retrieval/index", Map.of("versionId", vid));
+        assertThat(admin.response().getStatus()).isEqualTo(202);
 
         // 未登录 → 401 SAE-AUTH-3001
         TestApi anonymous = newApi();
@@ -449,73 +448,11 @@ class RetrievalIT extends RetrievalItBase {
         assertProblem(anonymous, 401, "SAE-AUTH-3001");
         anonymous.get("/api/retrieval/status");
         assertProblem(anonymous, 401, "SAE-AUTH-3001");
-        anonymous.get("/api/retrieval/feedback");
-        assertProblem(anonymous, 401, "SAE-AUTH-3001");
-        anonymous.post("/api/retrieval/feedback", Map.of("clauseId", "1", "reason", "NOT_RELEVANT"));
+        anonymous.post("/api/retrieval/index", Map.of());
         assertProblem(anonymous, 401, "SAE-AUTH-3001");
     }
 
-    // ================================================================== 7. /test：rawScores 与 timing
-
-    @Test
-    void adminTestEndpointReturnsRawScoresAndTiming() throws Exception {
-        TestApi admin = admin();
-        importDemoAndAwaitIndex(admin);
-        admin.post("/api/retrieval/test", Map.of("query", FIRE_QUERY));
-        assertThat(admin.response().getStatus()).isEqualTo(200);
-        assertThat((String) admin.json("$.ai.aiStatus")).isEqualTo("GENERATED_DRAFT");
-
-        List<Map<String, Object>> rawScores = admin.json("$.rawScores");
-        assertThat(rawScores).isNotEmpty().hasSizeLessThanOrEqualTo(8);
-        // 候选上限 candidate-limit=8，演示库 44 条里两路召回 > 8 条 → 满 8 条
-        assertThat(rawScores).hasSize(8);
-        for (Map<String, Object> raw : rawScores) {
-            assertThat(raw).containsKeys("clauseId", "clauseNo", "chunkId", "rrf", "keywordRank", "vectorRank",
-                    "cosine", "keywordHits", "matchedTerms", "clauseEvidence");
-            assertThat(raw.get("clauseId")).isInstanceOf(String.class);
-            assertThat(raw.get("chunkId")).isInstanceOf(String.class);
-            assertThat((Double) raw.get("rrf")).isGreaterThan(0.0);
-            assertThat((Integer) raw.get("keywordHits")).isGreaterThanOrEqualTo(0);
-            assertThat((Double) raw.get("clauseEvidence")).isGreaterThanOrEqualTo(0.0);
-            assertThat((List<?>) raw.get("matchedTerms")).isNotNull();
-        }
-        // 按候选顺序（rrf 降序）：第一条的 rrf 最大；灭火器条款在候选内，keywordRank=2（关键词通道按命中词数粗排）、
-        // vectorRank 非空、cosine>0、命中 8 个去重词
-        assertThat((Double) rawScores.get(0).get("rrf")).isEqualTo(rawScores.stream()
-                .mapToDouble(r -> (Double) r.get("rrf")).max().orElse(0.0));
-        Map<String, Object> fireRaw = rawScores.stream().filter(r -> "SYN-LXFD-04-001".equals(r.get("clauseNo")))
-                .findFirst().orElseThrow(() -> new AssertionError("rawScores 缺少 SYN-LXFD-04-001"));
-        assertThat((Integer) fireRaw.get("keywordRank")).isEqualTo(2);
-        assertThat((Integer) fireRaw.get("vectorRank")).isGreaterThanOrEqualTo(1);
-        assertThat((Double) fireRaw.get("cosine")).isGreaterThan(0.0);
-        assertThat((Integer) fireRaw.get("keywordHits")).isEqualTo(8);
-        assertThat((List<String>) fireRaw.get("matchedTerms")).contains("灭火器", "检查", "压力", "风机", "机舱");
-        assertThat((String) fireRaw.get("clauseId")).isNotBlank();
-        assertThat((String) fireRaw.get("chunkId")).isNotBlank();
-        // 候选里最高 clauseEvidence 即全局 evidenceScore
-        double maxEvidence = rawScores.stream().mapToDouble(r -> (Double) r.get("clauseEvidence")).max().orElse(0.0);
-        assertThat((Double) admin.json("$.evidenceScore")).isCloseTo(maxEvidence, within(1e-9));
-
-        // timing 分解
-        Map<String, Object> timing = admin.json("$.timing");
-        assertThat(timing).containsKeys("normalizeMs", "keywordMs", "vectorMs", "rerankMs", "totalMs");
-        assertThat((Integer) timing.get("totalMs")).isEqualTo((Integer) admin.json("$.tookMs"));
-        assertThat((Integer) timing.get("totalMs")).isGreaterThanOrEqualTo(0);
-        assertThat((Integer) timing.get("normalizeMs")).isGreaterThanOrEqualTo(0);
-        assertThat((Integer) timing.get("keywordMs")).isGreaterThanOrEqualTo(0);
-        assertThat((Integer) timing.get("vectorMs")).isGreaterThanOrEqualTo(0);
-        assertThat((Integer) timing.get("rerankMs")).isGreaterThanOrEqualTo(0);
-
-        // 拒答时 /test 仍返回 rawScores（前 candidateLimit 条候选的原始分），但 /search 不返回
-        admin.post("/api/retrieval/test", Map.of("query", OUT_OF_LIBRARY_QUERY));
-        assertThat(admin.response().getStatus()).isEqualTo(200);
-        assertThat((String) admin.json("$.ai.aiStatus")).isEqualTo("INSUFFICIENT_EVIDENCE");
-        assertThat((List<Map<String, Object>>) admin.json("$.rawScores")).isNotEmpty();
-        admin.post("/api/retrieval/search", Map.of("query", OUT_OF_LIBRARY_QUERY));
-        assertThat((Object) admin.json("$.rawScores")).isNull();
-    }
-
-    // ================================================================== 8. 停用后不可搜 / includeHistory 可搜
+    // ================================================================== 7. 停用后不可搜 / includeHistory 可搜
 
     @Test
     void deactivatedVersionHiddenByDefaultButSearchableWithIncludeHistory() throws Exception {
@@ -560,7 +497,7 @@ class RetrievalIT extends RetrievalItBase {
         assertThat((List<Object>) assessor.json("$.ai.suggestedActions")).isEmpty();
     }
 
-    // ================================================================== 9. retrieval_log 落库字段
+    // ================================================================== 8. retrieval_log 落库字段
 
     @Test
     void retrievalLogRowCapturesQueryMetricsFiltersAndProfile() throws Exception {
@@ -646,7 +583,7 @@ class RetrievalIT extends RetrievalItBase {
         assertThat(refused.get("top_k")).isEqualTo(5);
     }
 
-    // ================================================================== 10. ai_call_log 记录（EMBED_DOC / EMBED_QUERY / F1_MATCH）
+    // ================================================================== 9. ai_call_log 记录（EMBED_DOC / EMBED_QUERY / F1_MATCH）
 
     @Test
     void aiCallLogRecordsEmbedDocEmbedQueryAndF1Match() throws Exception {
