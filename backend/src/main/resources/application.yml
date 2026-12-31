@@ -73,6 +73,8 @@ sae:
     read-timeout-ms: ${SAE_AI_READ_TIMEOUT_MS:25000}
     sync-hard-timeout-ms: ${SAE_AI_SYNC_HARD_TIMEOUT_MS:60000}
     max-attempts: ${SAE_AI_MAX_ATTEMPTS:2}
+    # 传输层重试（5xx/连接异常）间隔毫秒；修复重试不计入 retry_count
+    retry-backoff-ms: ${SAE_AI_RETRY_BACKOFF_MS:300}
     per-user-concurrency: ${SAE_AI_PER_USER_CONCURRENCY:1}
     max-output-tokens: ${SAE_AI_MAX_OUTPUT_TOKENS:1500}
     daily-token-budget: ${SAE_AI_DAILY_TOKEN_BUDGET:500000}

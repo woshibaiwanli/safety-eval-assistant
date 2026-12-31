@@ -1,0 +1,30 @@
+package com.sae.ai.app;
+
+import com.sae.ai.api.EmbedCommand;
+import com.sae.ai.api.EmbedResult;
+import com.sae.ai.api.F1RerankCommand;
+import com.sae.ai.api.F1RerankResult;
+
+/**
+ * 模型适配端口（内部 SPI，只在 ai 模块内使用；对外唯一入口是 {@code com.sae.ai.api.AiGateway}）。
+ *
+ * <p>实现：STUB（{@code StubAiProvider}，确定性零成本）与 REAL（{@code OpenAiCompatibleAiProvider}，OpenAI 兼容接口）。
+ * 实现只负责单次调用与输出校验/修复，不写 ai_call_log、不做缓存与预算（这些由 {@code AiInvocationService} 统一处理）。</p>
+ */
+public interface AiProvider {
+
+    /** 运行模式：STUB / REAL。 */
+    String mode();
+
+    /** 当前生效的向量模型 id。 */
+    String embeddingModelId();
+
+    /** 当前生效的对话模型 id。 */
+    String chatModelId();
+
+    /** 向量化；失败抛 {@code AiUnavailableException}。返回结果 aiCallId 为 null，由调用方写日志后填上。 */
+    EmbedResult embed(EmbedCommand command);
+
+    /** F1 重排；失败抛 {@code AiUnavailableException}（由调用方转成 succeeded=false 并留痕）。 */
+    F1RerankResult rerankF1(F1RerankCommand command);
+}

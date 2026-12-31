@@ -27,9 +27,6 @@ public interface AiGateway {
      */
     F1RerankResult rerankF1(F1RerankCommand command);
 
-    /**
-     * 未调用模型但需落一条 ai_call_log（如阈值拒答/前置拒绝）：status=REJECTED_INSUFFICIENT_EVIDENCE，返回 aiCallId。
-     * 不计入预算；requestExcerpt 截断、reason 写入 error_message（截断 500）。
-     */
+    /** 未调用模型但需落一条 ai_call_log（如阈值拒答/前置拒绝），status=REJECTED_INSUFFICIENT_EVIDENCE，返回 aiCallId。 */
     String recordSkipped(AiPurpose purpose, Long actorId, String requestExcerpt, String reason);
 }
