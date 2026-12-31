@@ -49,10 +49,25 @@ const router = createRouter({
           meta: { title: '项目详情' },
         },
         {
+          path: 'match',
+          name: 'match',
+          component: () => import('@/views/MatchView.vue'),
+          // 标准匹配（F1）：所有登录角色可用
+          meta: { title: '标准匹配' },
+        },
+        {
           path: 'kb',
           name: 'knowledge-base',
           component: () => import('@/views/KnowledgeBaseView.vue'),
           meta: { title: '标准知识库' },
+        },
+        {
+          // 必须放在 kb/:docId 之前，避免 retrieval-test 被当作 docId
+          path: 'kb/retrieval-test',
+          name: 'retrieval-test',
+          component: () => import('@/views/RetrievalTestView.vue'),
+          // 检索测试台仅 ADMIN 可进；ASSESSOR 访问由全局守卫重定向到 /403
+          meta: { title: '检索测试', roles: ['ADMIN'] },
         },
         {
           // 必须放在 kb/:docId 之前，避免 versions 被当作 docId
