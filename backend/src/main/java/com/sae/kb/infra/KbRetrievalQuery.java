@@ -101,7 +101,9 @@ public class KbRetrievalQuery {
             params.put("qLike", "%" + escapeLike(norm) + "%");
         }
 
-        // 粗排表达式（越小越差）：条款号命中 100/50 + 整句包含 10 + 内容 trigram 相似度
+        // 粗排表达式（越大越好）：条款号命中 100/50 + 整句包含 10 + 命中的查询词个数 + 内容 trigram 相似度（仅作同分次序）
+        // 说明：仅用 trigram similarity 会让短条款靠前（长条款即使命中多个关键词也排后），
+        // 因此以“命中查询词个数”为主信号（每个 term 最多计 1 分），相似度只在同一命中数内做次序。
         String scoreExpr;
         if (!norm.isEmpty()) {
             params.put("normQ", norm);
@@ -115,6 +117,17 @@ public class KbRetrievalQuery {
                 params.put("clauseToken", "%" + escapeLike(clauseToken) + "%");
             }
             expr.append(" ELSE 0 END) + (CASE WHEN c.content ILIKE :qLike OR k.title ILIKE :qLike THEN 10 ELSE 0 END)");
+            if (!cleanTerms.isEmpty()) {
+                expr.append(" + (");
+                for (int i = 0; i < cleanTerms.size(); i++) {
+                    if (i > 0) {
+                        expr.append(" + ");
+                    }
+                    expr.append("(CASE WHEN c.content ILIKE :t").append(i).append(" OR k.title ILIKE :t").append(i)
+                            .append(" OR k.clause_no ILIKE :t").append(i).append(" THEN 1 ELSE 0 END)");
+                }
+                expr.append(")");
+            }
             expr.append(" + similarity(c.content, :normQ))");
             scoreExpr = expr.toString();
         } else {

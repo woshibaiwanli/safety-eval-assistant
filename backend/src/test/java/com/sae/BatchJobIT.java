@@ -261,8 +261,9 @@ class BatchJobIT extends IntegrationTestBase {
                 });
 
         TestApi admin = admin();
-        // KB_INDEX 在白名单内但当前上下文没有注册处理器 → 首次执行即 FAILED（不重试）
-        JobDto job = jobService.submit(JobTypes.KB_INDEX, Map.of(), null, ADMIN_ACTOR);
+        // REMEDIATION_BATCH 在白名单内但当前上下文没有注册处理器（M3 起 KB_INDEX 已由 retrieval 注册；REMEDIATION_BATCH 在 M6 才实现）
+        // → 首次执行即 FAILED（不重试）
+        JobDto job = jobService.submit(JobTypes.REMEDIATION_BATCH, Map.of(), null, ADMIN_ACTOR);
         assertThat(awaitJob(admin, job.jobId(), 10_000)).isEqualTo("FAILED");
         assertThat((String) admin.json("$.errorCode")).isEqualTo("SAE-JOB-4001");
         assertThat((String) admin.json("$.errorMessage")).contains("未注册任务处理器");
@@ -463,7 +464,8 @@ class BatchJobIT extends IntegrationTestBase {
     void listFiltersByStateAndTypeAndValidatesPagination() throws Exception {
         TestApi admin = admin();
         String okId = submitEmbedding(Map.of("steps", 1));
-        JobDto failing = jobService.submit(JobTypes.KB_INDEX, Map.of(), null, ADMIN_ACTOR);
+        // 未注册处理器的类型（REMEDIATION_BATCH，M6 才实现）→ 首次执行即 FAILED，用来验证 state=FAILED 过滤
+        JobDto failing = jobService.submit(JobTypes.REMEDIATION_BATCH, Map.of(), null, ADMIN_ACTOR);
         assertThat(awaitJob(admin, okId, 10_000)).isEqualTo("SUCCEEDED");
         assertThat(awaitJob(admin, failing.jobId(), 10_000)).isEqualTo("FAILED");
 

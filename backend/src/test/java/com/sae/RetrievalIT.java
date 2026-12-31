@@ -82,7 +82,7 @@ class RetrievalIT extends RetrievalItBase {
         assertThat(count("SELECT count(*) FROM ai_call_log WHERE purpose = 'EMBED_DOC' AND status = 'SUCCEEDED'"))
                 .isGreaterThanOrEqualTo(2);
         assertThat(count("SELECT count(*) FROM ai_call_log WHERE purpose = 'EMBED_DOC' AND ref_type = 'KB_VERSION' AND ref_id = ?",
-                jdbcTemplate.queryForObject("SELECT id FROM standard_version", Long.class))).isGreaterThanOrEqualTo(2);
+                String.valueOf(jdbcTemplate.queryForObject("SELECT id FROM standard_version", Long.class)))).isGreaterThanOrEqualTo(2);
     }
 
     // ================================================================== 2. 灭火器问题：生成草稿 + 可回链
@@ -158,9 +158,10 @@ class RetrievalIT extends RetrievalItBase {
             assertThat((String) item.get("effectStatus")).isEqualTo("EFFECTIVE");
             assertThat((Boolean) item.get("isCustomUnverified")).isTrue();
         }
-        // 前 5 条都是 STRONG（fake 与真实 Stub 的 StubRerankPolicy 同口径：hits>=2 → STRONG/HIGH）
+        // 前 5 条都是 STRONG（fake 与真实 Stub 的 StubRerankPolicy 同口径）；STRONG 里仅命中 1 词且 rrfRank<=3 的候选
+        // confidence 为 MEDIUM（策略如此），其余为 HIGH；不应出现 LOW
         assertThat((List<String>) assessor.json("$.items[*].relevance")).containsOnly("STRONG");
-        assertThat((List<String>) assessor.json("$.items[*].confidence")).containsOnly("HIGH");
+        assertThat((List<String>) assessor.json("$.items[*].confidence")).doesNotContain("LOW").contains("HIGH");
 
         // 灭火器条款（04-001）详情
         Map<String, Object> fire = itemByClauseNo(items, "SYN-LXFD-04-001");
@@ -179,14 +180,14 @@ class RetrievalIT extends RetrievalItBase {
                 String.class);
         assertThat((String) fire.get("quote")).isEqualTo(clauseText);
 
-        // 分数拆解：04-001 关键词通道第 5（trgm 粗排）、向量通道命中、命中 8 个去重词
+        // 分数拆解：04-001 关键词通道第 2（按命中查询词数粗排）、向量通道命中、命中 8 个去重词
         Map<String, Object> breakdown = (Map<String, Object>) fire.get("scoreBreakdown");
         assertThat(breakdown).containsKeys("rrf", "keywordRank", "vectorRank", "keywordHits", "matchedTerms",
                 "cosine", "clauseEvidence");
         assertThat((Integer) breakdown.get("keywordHits")).isEqualTo(8);
         assertThat((List<String>) breakdown.get("matchedTerms"))
                 .contains("灭火器", "风机", "机舱", "灭火", "火器", "压力", "检查");
-        assertThat((Integer) breakdown.get("keywordRank")).isEqualTo(5);
+        assertThat((Integer) breakdown.get("keywordRank")).isEqualTo(2);
         assertThat((Integer) breakdown.get("vectorRank")).isGreaterThanOrEqualTo(1);
         assertThat((Double) breakdown.get("cosine")).isGreaterThan(0.0);
         assertThat((Double) breakdown.get("rrf")).isEqualTo((Double) fire.get("score"));
@@ -478,13 +479,13 @@ class RetrievalIT extends RetrievalItBase {
             assertThat((Double) raw.get("clauseEvidence")).isGreaterThanOrEqualTo(0.0);
             assertThat((List<?>) raw.get("matchedTerms")).isNotNull();
         }
-        // 按候选顺序（rrf 降序）：第一条的 rrf 最大；灭火器条款在候选内，keywordRank=5（关键词通道 trgm 粗排）、
+        // 按候选顺序（rrf 降序）：第一条的 rrf 最大；灭火器条款在候选内，keywordRank=2（关键词通道按命中词数粗排）、
         // vectorRank 非空、cosine>0、命中 8 个去重词
         assertThat((Double) rawScores.get(0).get("rrf")).isEqualTo(rawScores.stream()
                 .mapToDouble(r -> (Double) r.get("rrf")).max().orElse(0.0));
         Map<String, Object> fireRaw = rawScores.stream().filter(r -> "SYN-LXFD-04-001".equals(r.get("clauseNo")))
                 .findFirst().orElseThrow(() -> new AssertionError("rawScores 缺少 SYN-LXFD-04-001"));
-        assertThat((Integer) fireRaw.get("keywordRank")).isEqualTo(5);
+        assertThat((Integer) fireRaw.get("keywordRank")).isEqualTo(2);
         assertThat((Integer) fireRaw.get("vectorRank")).isGreaterThanOrEqualTo(1);
         assertThat((Double) fireRaw.get("cosine")).isGreaterThan(0.0);
         assertThat((Integer) fireRaw.get("keywordHits")).isEqualTo(8);

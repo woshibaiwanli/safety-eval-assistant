@@ -246,7 +246,7 @@ class RetrievalEvalIT extends IntegrationTestBase {
         assertThat(admin.response().getStatus()).as("查询 KB_INDEX 任务失败：%s", admin.body()).isEqualTo(200);
         assertThat((Integer) admin.json("$.total")).as("演示导入后应自动提交 1 个 KB_INDEX 任务（见 m3-spec §3.2）")
                 .isGreaterThanOrEqualTo(1);
-        String jobId = String.valueOf(admin.json("$.items[0].jobId"));
+        String jobId = String.valueOf((Object) admin.json("$.items[0].jobId"));
         String jobState = awaitJob(admin, jobId, 60_000);
         if (!"SUCCEEDED".equals(jobState)) {
             admin.get("/api/jobs/" + jobId);
