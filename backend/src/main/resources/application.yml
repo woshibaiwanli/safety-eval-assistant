@@ -128,6 +128,9 @@ sae:
   demo:
     # 演示数据一键导入接口（POST /api/admin/demo/import）总开关；生产可关闭
     enabled: ${SAE_DEMO_ENABLED:true}
+  ledger:
+    # 台账导出最大行数；超出返回 400 SAE-LEDGER-1002（测试可调小以避免插入 1001 行数据）
+    export-max-rows: ${SAE_LEDGER_EXPORT_MAX_ROWS:1000}
 
 management:
   endpoints:
