@@ -4,7 +4,7 @@
 
 > **项目定位**：Java 全栈方向学生的单人练手项目；不会投入真实业务使用，演示数据自拟，但按“可上线”的工程标准规划、实现与验收。
 >
-> **当前状态**：规划 v1.0 已确认；**M0（工程基座，`v0.0.1-m0`）、M1（工程底座、认证与项目档案，`v0.1.0-m1`）、M2（知识库、标准解析与规则库，`v0.2.0-m2`）、M3（检索、F1 问题匹配与评测，`v0.3.0-m3`）、M4（F2 条款解读，`v0.4.0-m4`）与 M5（问题规范化/规则扣分/复核台账 + F4 单条整改，`v0.5.0-m5`）已完成**（2026-12-31）。**MVP 功能已全部落地**：从“口语提问 → 标准依据 → 条款解读 → 问题单追问补齐 → 规则扣分 → 人工确认入台账 → 单条整改方案导出”的完整闭环均可演示；剩余 M6（批量整改）与 M7（部署与验收发布 v1.0.0）。
+> **当前状态**：规划 v1.0 已确认；**M0（工程基座，`v0.0.1-m0`）、M1（工程底座、认证与项目档案，`v0.1.0-m1`）、M2（知识库、标准解析与规则库，`v0.2.0-m2`）、M3（检索、F1 问题匹配与评测，`v0.3.0-m3`）、M4（F2 条款解读，`v0.4.0-m4`）与 M5（问题规范化/规则扣分/复核台账 + F4 单条整改，`v0.5.0-m5`）已完成**（2026-12-31）。**MVP 功能已全部落地**：从“口语提问 → 标准依据 → 条款解读 → 问题单追问补齐 → 规则扣分 → 人工确认入台账 → 单条整改方案导出”的完整闭环均可演示；M6（F4-2 批量整改）也已交付；剩余 M7（部署与验收发布 v1.0.0）。
 
 ## 先看什么
 
@@ -43,8 +43,8 @@
 | M3 检索、F1 匹配与评测 | `v0.3.0-m3` | **已完成（2026-12-31）** |
 | M4 F2 条款解读（MVP+） | `v0.4.0-m4` | **已完成（2026-12-31）** |
 | M5 规范化/扣分/复核台账 + F4 单条（MVP 完成） | `v0.5.0-m5` | **已完成（2026-12-31）** |
-| M6 F4 批量整改与异步任务 | `v0.6.0-m6` | 未开始 |
-| M7 质量加固、部署与验收发布 | `v1.0.0` | 未开始 |
+| M6 F4 批量整改与异步任务 | `v0.6.0-m6` | **已完成（2026-12-31）** |
+| M7 质量加固、部署与验收发布 | `v1.0.0` | 未开始（下一步） |
 
 **M1 已实现的能力**（细节见 [`CHANGELOG.md`](CHANGELOG.md)）：
 
@@ -88,6 +88,14 @@
 - **F4-1 单条整改**（`/api/remediations`）：基于已确认问题（或带“草稿参考，未入台账”标识的草稿）生成纠正/预防（+严重问题附加）措施（动作/对象/程度/责任/时限/验证，无档案显示【待确认责任部门】，时限按等级 24h/3 天/7 天）；编辑产生新版本并保留历史；导出 docx（POI XWPF，带草稿参考/证据待补/演示数据标识，RFC 5987 文件名）；作废问题不参与导出。
 - **评测**：`IssueEvalIT` 跑黄金集 deduction 30 条（CALCULATED 13/13 与期望一致率 100%、区间 6 条只给 min/max、阻断 11 条）+ noFabrication 10 条（占位符齐全、黑名单零命中），报告 `docs/eval/reports/20261231-1245-m5-deduction.md`；幂等表 `idempotency_record`（`V15`）支撑确认/作废/复制 24h 重放。
 - **前端**：`/issues` 问题单工作台（新建/筛选/待补充分组）、`/issues/:id` 详情（要素卡+来源徽标、追问表单、规范文本、依据与扣分区含区间人工选择、复核操作区、时间轴）、`/ledger` 复核台账（统计卡/筛选/导出）、`/remediations/:id` 整改方案（措施行内编辑/版本历史/docx 导出）；检索页「带入问题单」入口。
+
+**M6 已实现的能力**（F4-2 批量整改；细节见 CHANGELOG）：
+
+- 批量导入闭环：`GET /api/remediations/batch/template`（xlsx 模板）→ `POST /api/files?kind=REMEDIATION_BATCH`（xlsx/docx ≤20MB）→ `POST /api/remediations/batch/preview`（同步解析 + 逐行校验：问题单存在/已确认/归属/无既有方案，统计有效·错误·跳过、预计调用数、当日额度）→ `POST /api/remediations/batch`（`Idempotency-Key` 必填；ERROR 行拦截 `REM-1003`；单用户并发 ≥2 拦截 `REM-1004`；预算超限 `AI-4004`）→ 202 任务。
+- `REMEDIATION_BATCH` 任务处理器：每行一个短事务、行级失败不中断（部分成功 → `PARTIAL`）、`SKIP` 已有方案行、协作式取消在行边界收敛、幂等可重跑（已成功行保留不重复生成）。
+- **通用行级重试**：`POST /api/jobs/{jobId}/items/{itemId}/retry` 与 `POST /api/jobs/{jobId}/items/retry {onlyFailed:true}`（attempt 上限 `JOB-2004`），重试后仅处理未成功行、成功行不重复。
+- 错误报告与结果导出 xlsx（行号/列名/原因、公式注入防护）；docx 约定模板解析（每段“问题单ID：…”）。
+- 前端 `/remediations/batch` 批量整改页（拖拽上传 → 预览表 → 提交 → 进度轮询 → 错误报告/结果导出 → 仅重传错误行）。
 
 ## 当前目录结构
 
@@ -169,6 +177,7 @@ cd frontend && npm ci && npm run dev      # 打开 http://localhost:5173
 > M2 新增页面：`/kb`（知识库）、`/kb/:docId`（题录详情与版本）、`/kb/versions/:versionId/review`（条款校对与发布）、`/rules`（规则库，仅 ADMIN；评估员访问跳 `/403`）。
 > M3 新增页面：`/match`（标准匹配，所有登录角色）、`/kb/retrieval-test`（检索测试台，仅 ADMIN；评估员访问跳 `/403`）。
 > M4/M5 新增页面：`/interpret`（条款解读）、`/issues`（问题单工作台）、`/issues/:id`（问题单详情）、`/ledger`（复核台账）、`/remediations/:id`（整改方案）；检索页候选卡新增「解读」「带入问题单」入口。
+> M6 新增页面：`/remediations/batch`（批量整改，登录即可；菜单「批量整改」）。
 
 ## 测试与校验
 
@@ -184,6 +193,7 @@ cd frontend && npm run lint && npm run typecheck && npm run test:unit && npm run
 cd backend && ./mvnw -B -Dtest=OpenApiSnapshotTest -Dopenapi.write=true test
 ```
 
+2026-12-31 本地结果（M6）：后端 **447 个测试全绿**（Surefire 268 + Failsafe 179；新增 `BatchFileParserTest`、`RemediationRowValidatorTest`、`RemediationBatchIT` 6 用例——5 行文件含 2 错误行的预览/提交/PARTIAL/幂等/错误报告/修正重传/行级重试全链路，跑在 Testcontainers 真实 PostgreSQL + POI 生成的 xlsx 上；ArchUnit 扩至 21 条）；前端 **215 个单测全绿**（20 个测试文件），lint/typecheck/build 通过。批量链路（预览→提交→PARTIAL→行级重试→错误报告）由 `RemediationBatchIT` 以真实 HTTP + 真实数据库端到端覆盖；STUB 模式下 50 行批量远低于 5 分钟（AC-11 的真实模型口径待 Key）。
 2026-12-31 本地结果（M5，MVP 完成）：后端 **427 个测试全绿**（Surefire 254 + Failsafe 173，含 `RuleCalculatorTest` 9、`NormalizedComposerTest` 5、`IssueStateMachineTest` 2、`IssueIT` 6、`IssueEvalIT` 2（黄金集 deduction 30 + noFabrication 10）、`LedgerIT` 6、`LedgerExportLimitIT` 1、`CellSanitizerTest` 3、`RemediationIT` 11、`RemediationDegradeIT` 1、`RemediationDocxWriterTest` 3；ArchUnit 20 条）；前端 **194 个单测全绿**（18 个测试文件），lint/typecheck/build 通过；打包 jar + 本地库真实进程冒烟 **43 项**全过（创建问题单 → 抽取不编造 → 部分追问补齐自动重算 → 挂条款/规则 → `R-FIRE-001` 2 具=2 分计算式可追溯 → 提交复核 → 确认入台账 + 幂等重放 → 台账统计 → 整改生成/docx 导出/编辑 v2 → 复制清空 → 作废后合计扣除 → 时间轴 → 越权 404）；`IssueEvalIT` 黄金集扣分子集一致率 100%。
 2026-12-31 本地结果（M3）：后端 **352 个测试全绿**（Surefire 单元/架构/OpenAPI 快照 213 + Failsafe 集成测试 139，全部集成测试跑在 Testcontainers 的真实 PostgreSQL 16 + pgvector 上；新增 `AiStubPolicyTest` 17、`AiProviderAdapterTest` 19（JDK HttpServer 假 OpenAI 兼容服务，覆盖超时/限流/输出非法/修复重试/缺配置）、`AiCallLogIT` 8、`QueryNormalizerTest` 10、`RrfFusionTest` 6、`EvidenceJudgeTest` 10、`SearchRequestParserTest` 7、`RuleSummaryFormatterTest` 4、`RetrievalIT` 10、`RetrievalIndexIT` 3、`RetrievalDegradeIT` 2、`RetrievalFeedbackIT` 3、`RetrievalEvalIT` 1（黄金集 105 条）、`EvalMetricsTest` 18、`GoldenSetTest` 15；ArchUnit 16 条）；前端 **121 个单测全绿**（12 个测试文件，含 `utils/retrieval.spec.ts` 22、`api/retrieval.spec.ts` 10），lint/typecheck/build 通过；另用打包 jar + 本地库做过 **50 步** 真实进程冒烟（演示导入 → `KB_INDEX` 重建 → `/status` → 灭火器问题命中 `SYN-LXFD-04-001` 且引文/锚点/规则回链完整 → 精确条款号查询 → 库外拒答与 `aiCallId` 留痕 → 入参校验/过滤 → 注入样本 `INJECTION_SUSPECTED` 且无分值字段 → `/test` rawScores → 反馈 → AI 调用记录 → 评估员权限 403）。黄金集 STUB 管线版指标见 `docs/eval/reports/20261231-1015-stub-chat-v0.md`（六项全达标）。
 2026-12-30 本地结果（M2）：后端 217 个测试全绿、前端 89 个单测全绿、70 步真实进程冒烟通过（详见 `docs/08-M2验收记录.md`）。

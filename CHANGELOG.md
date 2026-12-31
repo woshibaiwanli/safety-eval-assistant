@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+## [0.6.0-m6] - 2026-12-31
+
+### 新增
+
+- **F4-2 批量整改**：`file` 模块新增 `FileKind.REMEDIATION_BATCH`（xlsx/docx 白名单、ZIP 魔数、20MB、登录用户可传；`V16` 迁移扩展 kind CHECK）；`GET /api/remediations/batch/template`（xlsx 模板）、`POST /api/remediations/batch/preview`（同步解析+逐行校验+预计调用数+当日额度预检）、`POST /api/remediations/batch`（`Idempotency-Key` 必填、ERROR 行拦截 `REM-1003`、单用户并发 ≥2 拦截 `REM-1004`、预算超限 `AI-4004` → 202 任务）；`RemediationBatchJobHandler`（每行短事务、AI 调用在事务外、行失败不中断、SKIP 已有方案、部分成功 `PARTIAL`（`JobContext.markPartial()`）、取消在行边界收敛、幂等重跑不重复生成）；**通用行级重试** `POST /api/jobs/{jobId}/items/{itemId}/retry` 与批量 `POST /api/jobs/{jobId}/items/retry {onlyFailed:true}`（attempt 上限 `JOB-2004`、状态冲突 409 `JOB-2003`，重试后只处理未成功行）；错误报告/结果导出 xlsx（`remediation.domain.CellSanitizer` 公式注入防护）；`BatchFileParser`（xlsx 表头宽松匹配/超 200 行 `REM-1002`/空文件 `REM-1001`；docx“问题单ID：…”约定段落解析，无有效段落引导改用 Excel）；错误码 `REM_1002/1003/1004/1005/2006`、`JOB_2004`；审计 `REMEDIATION_BATCH_SUBMITTED`。
+- **前端**：`/remediations/batch` 批量整改页（拖拽上传 → 自动预览（行状态徽标/统计条/告警）→ 提交（自动幂等键）→ 进度轮询（复用 useJobPolling）→ 取消/仅重传错误行/错误报告与结果导出下载）；菜单「批量整改」。
+- 测试：`BatchFileParserTest`、`RemediationRowValidatorTest`、`RemediationBatchIT`（6 用例：预览 3OK/2ERROR → 提交 PARTIAL → 同幂等键同任务 → 错误报告/结果导出 → 修正重传不重复生成 → 行级重试 → 并发与权限）；`BatchJobIT` 的“未注册处理器”用例改为已注册 handler 的永久失败路径（`ScriptedJobHandler` permanent）；ArchUnit 21 条（remediation 白名单 + file.api/batch.api）。
+- 验证：后端 **447 测试全绿**（268+179）；前端 **215 单测**全绿；OpenAPI 快照更新。
+
+### 裁决
+
+1. spec 中“5 行含 2 ERROR 提交 → PARTIAL”与“ERROR 行 → 400”矛盾，实现按后者（提交拦截），PARTIAL 用测试注入行级 AI 失败构造。
+2. `job_item` 无 payload 列且契约不新增表/列：行载荷与结果存 `job_item.result` jsonb（ref_type=ISSUE、ref_id=问题单ID）。
+3. 行级重试把 job 置回 PENDING（worker 领取时 attempt+1 回 RUNNING），语义与 spec“回 RUNNING”一致。
+4. AC-11 的“50 条 ≤5 分钟”为真实模型口径；STUB 模式下由 `RemediationBatchIT` 端到端覆盖，时间远低于阈值，真实模型实测待 Key。
+
 ## [0.4.0-m4] - 2026-12-31
 
 ### 新增
