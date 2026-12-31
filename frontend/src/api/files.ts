@@ -1,8 +1,8 @@
 import { http, request } from './http';
 import type { FileMeta } from '@/types/kb';
 
-/** 上传用途：标准原文（pdf/docx）或规则导入表（xlsx） */
-export type UploadKind = 'STANDARD_DOC' | 'RULE_IMPORT';
+/** 上传用途：标准原文（pdf/docx）、规则导入表（xlsx）或批量整改导入表（xlsx/docx） */
+export type UploadKind = 'STANDARD_DOC' | 'RULE_IMPORT' | 'REMEDIATION_BATCH';
 
 /**
  * 上传文件（multipart，字段名固定为 file）。
