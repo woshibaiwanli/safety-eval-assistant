@@ -4,8 +4,10 @@ import com.sae.rule.api.RuleQueryPort;
 import com.sae.rule.domain.RuleSummaryFormatter;
 import com.sae.rule.infra.RuleQueryRepository;
 import com.sae.rule.infra.RuleQueryRepository.LinkedRuleRow;
+import com.sae.rule.infra.RuleQueryRepository.RuleDetailRow;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +32,19 @@ public class RuleQueryPortImpl implements RuleQueryPort {
         return repository.findPublishedCurrentByClauseIds(clauseIds).stream()
                 .map(RuleQueryPortImpl::toLinkedRule)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RuleDetail> findPublishedCurrentById(long ruleId) {
+        return Optional.ofNullable(repository.findPublishedCurrentById(ruleId)).map(RuleQueryPortImpl::toRuleDetail);
+    }
+
+    private static RuleDetail toRuleDetail(RuleDetailRow row) {
+        return new RuleDetail(row.ruleId(), row.ruleCode(), row.ruleVersion(), row.title(), row.level(),
+                row.issueType(), row.scoringUnit(), row.calcMode(), row.unitPoints(), row.rangeMin(),
+                row.rangeMax(), row.maxPoints(),
+                row.clauseId() == null ? null : Long.valueOf(row.clauseId()));
     }
 
     private static LinkedRule toLinkedRule(LinkedRuleRow row) {

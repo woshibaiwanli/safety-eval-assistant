@@ -61,8 +61,8 @@ public class RuleAppService {
     // ---------------- 查询 ----------------
 
     @Transactional(readOnly = true)
-    public PageResponse<RuleDto> list(String keyword, String state, String level, Integer page, Integer pageSize,
-                                      CurrentUser actor) {
+    public PageResponse<RuleDto> list(String keyword, String state, String level, Long clauseId,
+                                      Integer page, Integer pageSize, CurrentUser actor) {
         PageQuery query = PageQuery.of(page, pageSize);
         boolean admin = isAdmin(actor);
         String stateFilter = null;
@@ -76,11 +76,14 @@ public class RuleAppService {
                             List.of(new FieldErrorItem("level", level, "仅允许 GENERAL / SERIOUS / CRITICAL")))
                     ).name();
         }
+        // clauseId 过滤（M5 问题单"规则挂用下拉"用）：非正数视为未提供；配合 onlyPublishedCurrent 保证评估员只看到已发布现行规则
+        Long clauseIdFilter = clauseId != null && clauseId > 0 ? clauseId : null;
         boolean onlyPublishedCurrent = !admin;
-        long total = rules.count(keyword, stateFilter, levelFilter, onlyPublishedCurrent);
+        long total = rules.count(keyword, stateFilter, levelFilter, clauseIdFilter, onlyPublishedCurrent);
         List<RuleDto> items = total == 0
                 ? List.of()
-                : rules.search(keyword, stateFilter, levelFilter, onlyPublishedCurrent, query.pageSize(), query.offset())
+                : rules.search(keyword, stateFilter, levelFilter, clauseIdFilter, onlyPublishedCurrent,
+                                query.pageSize(), query.offset())
                         .stream().map(RuleDto::from).toList();
         return PageResponse.of(items, query, total);
     }

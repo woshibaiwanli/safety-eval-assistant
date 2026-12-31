@@ -70,4 +70,47 @@ public class RuleQueryRepository {
                         rs.getBigDecimal("max_points")))
                 .list();
     }
+
+    /**
+     * 单条生效规则详情（issue 模块组装 DTO 用）：与规则引擎同口径
+     * （PUBLISHED + is_current + 未删除 + 生效日期范围内）；不可用返回 null。
+     */
+    public RuleDetailRow findPublishedCurrentById(long ruleId) {
+        return jdbc.sql("""
+                        SELECT id, rule_code, rule_version, title, level, issue_type,
+                               clause_id::text AS clause_id_text, scoring_unit, calc_mode,
+                               unit_points, range_min, range_max, max_points
+                          FROM scoring_rule
+                         WHERE id = :ruleId AND state = 'PUBLISHED' AND is_current AND deleted_at IS NULL
+                           AND (effective_from IS NULL OR effective_from <= CURRENT_DATE)
+                           AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
+                        """)
+                .param("ruleId", ruleId)
+                .query((rs, rowNum) -> {
+                    String clauseIdText = rs.getString("clause_id_text");
+                    return new RuleDetailRow(
+                            rs.getLong("id"),
+                            rs.getString("rule_code"),
+                            rs.getInt("rule_version"),
+                            rs.getString("title"),
+                            rs.getString("level"),
+                            rs.getString("issue_type"),
+                            clauseIdText == null ? null : Long.valueOf(clauseIdText),
+                            rs.getString("scoring_unit"),
+                            rs.getString("calc_mode"),
+                            rs.getBigDecimal("unit_points"),
+                            rs.getBigDecimal("range_min"),
+                            rs.getBigDecimal("range_max"),
+                            rs.getBigDecimal("max_points"));
+                })
+                .optional()
+                .orElse(null);
+    }
+
+    /** 单条规则详情行（与 {@link LinkedRuleRow} 独立：含 issue_type，不含阶梯档）。 */
+    public record RuleDetailRow(long ruleId, String ruleCode, int ruleVersion, String title, String level,
+                                String issueType, Long clauseId, String scoringUnit, String calcMode,
+                                BigDecimal unitPoints, BigDecimal rangeMin, BigDecimal rangeMax,
+                                BigDecimal maxPoints) {
+    }
 }

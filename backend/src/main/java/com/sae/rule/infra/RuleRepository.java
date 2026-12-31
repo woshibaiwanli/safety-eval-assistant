@@ -94,6 +94,44 @@ public class RuleRepository {
                 .optional();
     }
 
+    /**
+     * 规则引擎读取口径（m5-spec §A5）：{@code state='PUBLISHED' AND is_current AND deleted_at IS NULL}
+     * 且生效日期范围内（effective_from/effective_to 为空视为不限）。
+     */
+    private static final String PUBLISHED_CURRENT = """
+            state = 'PUBLISHED' AND is_current AND deleted_at IS NULL
+              AND (effective_from IS NULL OR effective_from <= CURRENT_DATE)
+              AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
+            """;
+
+    /** 按 id 读取一条当前可用的已发布现行规则（含生效日期校验）；不可用返回空。 */
+    public Optional<Rule> findPublishedCurrentById(long id) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM scoring_rule WHERE id = :id AND " + PUBLISHED_CURRENT)
+                .param("id", id)
+                .query(rowMapper)
+                .optional();
+    }
+
+    /** 按规则编码读取当前可用规则（同编码多行时取版本号最大者）。 */
+    public Optional<Rule> findPublishedCurrentByCode(String ruleCode) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM scoring_rule"
+                        + " WHERE rule_code = :ruleCode AND " + PUBLISHED_CURRENT
+                        + " ORDER BY rule_version DESC LIMIT 1")
+                .param("ruleCode", ruleCode)
+                .query(rowMapper)
+                .optional();
+    }
+
+    /** 按条款 id 读取当前可用的已发布现行规则（m5-spec：按条款取唯一规则；多条时调用方按"无唯一匹配"处理）。 */
+    public List<Rule> findPublishedCurrentByClauseId(long clauseId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM scoring_rule"
+                        + " WHERE clause_id = :clauseId AND " + PUBLISHED_CURRENT
+                        + " ORDER BY rule_code, rule_version DESC")
+                .param("clauseId", clauseId)
+                .query(rowMapper)
+                .list();
+    }
+
     /** 该编码最新版本（按 rule_version 倒序，未删）。 */
     public Optional<Rule> findLatestByCode(String ruleCode) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM scoring_rule"
@@ -303,10 +341,10 @@ public class RuleRepository {
                 .optional();
     }
 
-    public List<Rule> search(String keyword, String state, String level, boolean onlyPublishedCurrent,
-                             int limit, long offset) {
+    public List<Rule> search(String keyword, String state, String level, Long clauseId,
+                             boolean onlyPublishedCurrent, int limit, long offset) {
         Map<String, Object> params = new LinkedHashMap<>();
-        String where = buildWhere(keyword, state, level, onlyPublishedCurrent, params);
+        String where = buildWhere(keyword, state, level, clauseId, onlyPublishedCurrent, params);
         params.put("limit", limit);
         params.put("offset", offset);
         return jdbc.sql("SELECT " + COLUMNS + " FROM scoring_rule" + where
@@ -316,9 +354,9 @@ public class RuleRepository {
                 .list();
     }
 
-    public long count(String keyword, String state, String level, boolean onlyPublishedCurrent) {
+    public long count(String keyword, String state, String level, Long clauseId, boolean onlyPublishedCurrent) {
         Map<String, Object> params = new LinkedHashMap<>();
-        String where = buildWhere(keyword, state, level, onlyPublishedCurrent, params);
+        String where = buildWhere(keyword, state, level, clauseId, onlyPublishedCurrent, params);
         Long total = jdbc.sql("SELECT count(*) FROM scoring_rule" + where)
                 .params(params)
                 .query(Long.class)
@@ -326,14 +364,18 @@ public class RuleRepository {
         return total == null ? 0 : total;
     }
 
-    private static String buildWhere(String keyword, String state, String level, boolean onlyPublishedCurrent,
-                                     Map<String, Object> params) {
+    private static String buildWhere(String keyword, String state, String level, Long clauseId,
+                                     boolean onlyPublishedCurrent, Map<String, Object> params) {
         StringBuilder where = new StringBuilder(" WHERE deleted_at IS NULL");
         if (onlyPublishedCurrent) {
             where.append(" AND state = 'PUBLISHED' AND is_current");
         } else if (state != null && !state.isBlank()) {
             where.append(" AND state = :state");
             params.put("state", state.trim());
+        }
+        if (clauseId != null) {
+            where.append(" AND clause_id = :clauseId");
+            params.put("clauseId", clauseId);
         }
         if (level != null && !level.isBlank()) {
             where.append(" AND level = :level");
