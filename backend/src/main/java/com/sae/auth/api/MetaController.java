@@ -56,14 +56,13 @@ public class MetaController {
         result.put("levels", items("GENERAL", "一般", "SERIOUS", "较重", "CRITICAL", "严重"));
         result.put("fieldSources", items(
                 "USER_INPUT", "用户输入", "FOLLOW_UP", "追问回答", "ENTERPRISE_PROFILE", "企业档案"));
+        // purposes 与 com.sae.ai.api.AiPurpose 枚举逐项对齐（M9：补 AGENT_CHAT，去掉不在枚举中的 EMBED）
         result.put("purposes", items(
                 "F1_MATCH", "条款匹配", "F2_INTERPRET", "条款解读", "F3_EXTRACT", "要素抽取",
-                "F3_NORMALIZE", "文本规范化", "F3_FOLLOWUP", "追问润色", "F4_SINGLE", "整改方案", "EMBED", "向量化",
-                "EMBED_QUERY", "查询向量化", "EMBED_DOC", "文档向量化"));
+                "F3_NORMALIZE", "文本规范化", "F3_FOLLOWUP", "追问润色", "F4_SINGLE", "整改方案",
+                "EMBED_QUERY", "查询向量化", "EMBED_DOC", "文档向量化", "AGENT_CHAT", "智能助手对话"));
         result.put("relevance", items("STRONG", "强相关", "WEAK", "弱相关", "NONE", "不相关"));
         result.put("confidences", items("HIGH", "高", "MEDIUM", "中", "LOW", "低"));
-        result.put("feedbackReasons", items(
-                "NOT_RELEVANT", "不相关", "CROSS_INDUSTRY", "跨行业", "WRONG_CLAUSE_NO", "条款号错", "QUOTE_MISMATCH", "原文不符"));
         result.put("degradeReasons", items(
                 "EMBEDDING_UNAVAILABLE", "向量服务不可用", "AI_TIMEOUT", "模型超时",
                 "AI_RATE_LIMITED", "模型限流", "AI_OUTPUT_INVALID", "模型输出不合法",

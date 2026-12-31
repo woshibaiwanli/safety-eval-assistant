@@ -59,8 +59,8 @@ import tools.jackson.databind.ObjectMapper;
  *   <li>生成/未生成分支组装 {@link InterpretResponse}（AI 信封 + 告警去重 + 条款级 citation）。</li>
  * </ol>
  *
- * <p>事务：本服务主流程**不加 @Transactional**——解读可能调外部模型耗时较长，不应持有数据库连接；
- * 笔记写库由 {@link NoteAppService} 单条 INSERT 自动提交。</p>
+ * <p>事务：本服务主流程**不加 @Transactional**——解读可能调外部模型耗时较长，不应持有数据库连接。
+ * 本服务只读（不写库；原解读笔记写库已随 M9 下线）。</p>
  */
 @Service
 public class InterpretAppService {

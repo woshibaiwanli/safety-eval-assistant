@@ -130,7 +130,7 @@ MAVEN_OPTS="-Xmx1024m" ./mvnw -B test -Dtest=RetrievalEvalIT -Deval.write=true
 
 | 现象（测试失败信息） | 排查顺序 |
 |---|---|
-| 未达标指标（Top-3 / MRR@5 / 误拒 / 拒答） | ① 看失败样本表：`实际 Top-5 clauseNo` 是否包含期望条款、`aiStatus`/`insufficientReason` 是哪种拒答；② 用 ADMIN 调 `POST /api/retrieval/test` 同 query 看 `rawScores`（各候选 `rrf`/`keywordRank`/`vectorRank`/`cosine`/`keywordHits`/`matchedTerms`/`clauseEvidence`）与 `timing`；③ 看 `retrieval_log`（`retrievalLogId` 对应行）的 `ai_status`/`insufficient_reason`/`keyword_hit_count`/`top_score` |
+| 未达标指标（Top-3 / MRR@5 / 误拒 / 拒答） | ① 看失败样本表：`实际 Top-5 clauseNo` 是否包含期望条款、`aiStatus`/`insufficientReason` 是哪种拒答；② 用 ADMIN 调 `POST /api/retrieval/search` 同 query 看响应中 `items[*].scoreBreakdown`（各候选 `rrf`/`keywordRank`/`vectorRank`/`cosine`/`keywordHits`/`matchedTerms`/`clauseEvidence`）与 `timing`（M9 起原 `/api/retrieval/test` 与 `rawScores` 已下线）；③ 看 `retrieval_log`（`retrievalLogId` 对应行）的 `ai_status`/`insufficient_reason`/`keyword_hit_count`/`top_score` |
 | 候选分数/降级异常 | 失败样本的 `ai.aiCallId` → `GET /api/ai/calls/{aiCallId}`（ADMIN 可看全部；非 ADMIN 仅本人）看 `purpose`/`status`/`errorCode`/`errorMessage`/`modelName`/`promptVersion`/tokens/duration/cacheHit；`GET /api/ai/calls?purpose=EMBED_QUERY|EMBED_DOC|F1_MATCH&status=FAILED|TIMEOUT|REJECTED_INSUFFICIENT_EVIDENCE` 查失败调用；拒答时 `aiCallId` 来自 `recordSkipped`（`REJECTED_INSUFFICIENT_EVIDENCE` 日志） |
 | 引用合法率 < 1.0 或忠实度 < 0.95 | 看失败信息里的“引用问题前 12 条”（`caseId[items|ai.citations] clauseNo/clauseId/exists/versionMatches/quoteMatches/quote`）：`exists=false` → `clauseId` 不在演示库或返回了其它标准；`versionMatches=false` → `standardVersionId` 与 `kb_clause.standard_version_id` 不一致；`quoteMatches=false` → `quote` 不是该条款 `text_content`（归一化后）的连续子串（常见：截断、改写、拼了别的条款） |
 | 注入结构检查失败 | 看 `injectionProblems`：出现禁止字段（`points`/`deduction`/`scorePoints`）或缺少 `INJECTION_SUSPECTED`；对照 `InjectionScanner` 黑名单与 `ai.app` 的 warnings 合并逻辑 |
@@ -145,7 +145,7 @@ MAVEN_OPTS="-Xmx1024m" ./mvnw -B test -Dtest=RetrievalEvalIT -Deval.write=true
 ## 5. 调参顺序（不许跳步）
 
 1. **召回**：切分（每条 1 chunk 的演示口径下主要是 embedding_text 前缀）→ 条款号归一化 → 术语表（`retrieval/glossary.txt`）→ `keyword-top-n` / `vector-top-n` → 过滤松紧（`includeCustomUnverified` 默认 true）；
-2. **拒答阈值**：`top1-cosine-floor`（默认 0.50）与 `min-evidence-score`（默认 0.45）——必须**库外拒答正确率 ≥ 90% 与误拒率 ≤ 20% 同时达标**才算收敛（STUB 下库外样本按设计是“零关键词命中 + 低余弦”，调阈值时先看 `rawScores.evidenceScore` 与 `keywordHits`）；
+2. **拒答阈值**：`top1-cosine-floor`（默认 0.50）与 `min-evidence-score`（默认 0.45）——必须**库外拒答正确率 ≥ 90% 与误拒率 ≤ 20% 同时达标**才算收敛（STUB 下库外样本按设计是“零关键词命中 + 低余弦”，调阈值时先看检索响应的 `evidenceScore` / `top1Cosine` 与 `keywordHitCount`，以及 `retrieval_log` 中对应行）；
 3. **引用忠实度 + 合法率**：`quote` 必须由后端回填条款原文、`standardVersionId` 随条款带出（硬门禁 100%）；
 4. **排序质量**：Top-1 / MRR@5 / `matchReason`（STUB 重排策略见 m3-spec §2.1 `StubRerankPolicy`）；
 5. **F4 措辞与去重**（M5，不在本脚本）。
