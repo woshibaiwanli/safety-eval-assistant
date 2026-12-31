@@ -46,6 +46,11 @@ public class KbRetrievalPortImpl implements KbRetrievalPort {
     }
 
     @Override
+    public InterpretableClause clauseForInterpret(long clauseId) {
+        return query.clauseForInterpret(clauseId);
+    }
+
+    @Override
     public List<IndexableVersion> listIndexableVersions(Long versionIdOrNull) {
         return query.listIndexableVersions(versionIdOrNull);
     }

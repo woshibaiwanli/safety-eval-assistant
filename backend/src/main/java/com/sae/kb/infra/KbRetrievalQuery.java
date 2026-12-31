@@ -2,6 +2,7 @@ package com.sae.kb.infra;
 
 import com.sae.kb.api.ChunkHit;
 import com.sae.kb.api.KbAnchor;
+import com.sae.kb.api.KbRetrievalPort;
 import com.sae.kb.api.KbRetrievalPort.ChunkToEmbed;
 import com.sae.kb.api.KbRetrievalPort.IndexableVersion;
 import com.sae.kb.api.ScopeStats;
@@ -190,6 +191,51 @@ public class KbRetrievalQuery {
                 .query(Boolean.class)
                 .single();
         return Boolean.TRUE.equals(exists);
+    }
+
+    /**
+     * 取单条“可解读”的条款（F2 条款解读用）：当前现行版本且已发布、文档未删除；不满足 → null。
+     * effectiveDate 取 v.effective_date::text（yyyy-MM-dd）。
+     */
+    public KbRetrievalPort.InterpretableClause clauseForInterpret(long clauseId) {
+        return jdbc.sql("""
+                        SELECT k.id AS clause_id, k.clause_no, k.title AS clause_title, k.clause_level,
+                               k.mandatory, k.text_content, k.anchors::text AS anchors,
+                               v.id AS standard_version_id, v.version_label, v.effect_status, v.is_custom_unverified,
+                               v.published_at, v.effective_date::text AS effective_date,
+                               d.id AS document_id, d.standard_no, d.name AS standard_name
+                          FROM kb_clause k
+                          JOIN standard_version v ON v.id = k.standard_version_id AND v.is_current = true
+                               AND v.published_at IS NOT NULL AND v.deleted_at IS NULL
+                          JOIN standard_document d ON d.id = v.document_id AND d.deleted_at IS NULL
+                         WHERE k.id = :id AND k.deleted_at IS NULL
+                        """)
+                .param("id", clauseId)
+                .query((rs, rowNum) -> {
+                    List<KbAnchor> anchors = kbJson.fromJsonAnchors(rs.getString("anchors")).stream()
+                            .map(a -> new KbAnchor(a.page(), a.charStart(), a.charEnd(), a.clauseNoPath(), a.fileId()))
+                            .toList();
+                    java.time.OffsetDateTime publishedAt = rs.getObject("published_at", java.time.OffsetDateTime.class);
+                    return new KbRetrievalPort.InterpretableClause(
+                            rs.getLong("clause_id"),
+                            rs.getString("clause_no"),
+                            rs.getString("clause_title"),
+                            rs.getShort("clause_level"),
+                            rs.getString("mandatory"),
+                            rs.getString("text_content"),
+                            anchors,
+                            rs.getLong("standard_version_id"),
+                            rs.getString("version_label"),
+                            rs.getString("standard_no"),
+                            rs.getString("standard_name"),
+                            rs.getString("effect_status"),
+                            rs.getBoolean("is_custom_unverified"),
+                            publishedAt,
+                            rs.getString("effective_date"),
+                            rs.getLong("document_id"));
+                })
+                .optional()
+                .orElse(null);
     }
 
     public boolean versionExists(long versionId) {

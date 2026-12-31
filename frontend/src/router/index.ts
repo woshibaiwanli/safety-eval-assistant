@@ -56,6 +56,13 @@ const router = createRouter({
           meta: { title: '标准匹配' },
         },
         {
+          path: 'interpret',
+          name: 'interpret',
+          component: () => import('@/views/InterpretView.vue'),
+          // 条款解读（F2）：所有登录角色可用（同 /match）
+          meta: { title: '条款解读' },
+        },
+        {
           path: 'kb',
           name: 'knowledge-base',
           component: () => import('@/views/KnowledgeBaseView.vue'),

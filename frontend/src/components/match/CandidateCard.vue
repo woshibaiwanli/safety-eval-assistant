@@ -26,7 +26,10 @@ const props = withDefaults(
   { feedbackDone: false },
 );
 
-const emit = defineEmits<{ (e: 'feedback', item: SearchItem): void }>();
+const emit = defineEmits<{
+  (e: 'feedback', item: SearchItem): void;
+  (e: 'interpret', item: SearchItem): void;
+}>();
 
 /** 原文最多展示 220 字，超出折叠 */
 const QUOTE_PREVIEW_LIMIT = 220;
@@ -66,6 +69,11 @@ async function copySummary(): Promise<void> {
 
 function handleFeedback(): void {
   emit('feedback', props.item);
+}
+
+/** 跳转条款解读页（M4）：由父组件带 clauseId 路由跳转 */
+function handleInterpret(): void {
+  emit('interpret', props.item);
 }
 </script>
 
@@ -276,15 +284,17 @@ function handleFeedback(): void {
         </span>
       </el-tooltip>
       <el-tooltip
-        content="M4 里程碑开放：生成条款解读（F2）"
+        content="生成该条款的结构化解读（F2）"
         placement="top"
       >
         <span class="candidate-card__disabled-wrap">
           <el-button
             size="small"
-            disabled
+            type="primary"
+            plain
+            @click="handleInterpret"
           >
-            条款解读（M4 开放）
+            解读
           </el-button>
         </span>
       </el-tooltip>

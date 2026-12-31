@@ -4,7 +4,10 @@ import com.sae.ai.api.EmbedCommand;
 import com.sae.ai.api.EmbedResult;
 import com.sae.ai.api.F1RerankCommand;
 import com.sae.ai.api.F1RerankResult;
+import com.sae.ai.api.F2InterpretCommand;
+import com.sae.ai.api.F2InterpretResult;
 import com.sae.ai.app.AiProvider;
+import com.sae.ai.app.StubF2Policy;
 import com.sae.ai.app.StubRerankPolicy;
 import com.sae.ai.domain.StubEmbedding;
 import com.sae.ai.domain.TokenEstimator;
@@ -69,5 +72,23 @@ public class StubAiProvider implements AiProvider {
         return new F1RerankResult(base.succeeded(), base.aiCallId(), base.promptKey(), base.promptVersion(),
                 base.modelId(), base.items(), base.confidence(), base.warnings(), base.degradeReason(),
                 base.promptTokens(), base.completionTokens(), durationMs, base.cacheHit());
+    }
+
+    /** F2 解读：{@link StubF2Policy} 生成确定性合法 JSON（token 用字符数估算）。 */
+    @Override
+    public F2InterpretResult interpretF2(F2InterpretCommand command) {
+        long startNanos = System.nanoTime();
+        String json = StubF2Policy.build(command);
+        long durationMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000);
+        int promptTokens = estimateTokens(command == null ? null
+                : String.join("|", java.util.Arrays.asList(command.clauseNo(), command.standardNo(),
+                command.clauseText(), command.profileSummary(), command.linkedRulesSummary(), command.supplement())));
+        return new F2InterpretResult(true, null, StubF2Policy.PROMPT_KEY, StubF2Policy.PROMPT_VERSION,
+                StubF2Policy.MODEL_ID, json, StubF2Policy.CONFIDENCE, List.of(), null,
+                promptTokens, TokenEstimator.estimate(json), durationMs, false);
+    }
+
+    private static int estimateTokens(String text) {
+        return text == null ? 0 : TokenEstimator.estimate(text);
     }
 }

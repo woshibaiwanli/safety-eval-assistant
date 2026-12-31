@@ -21,6 +21,20 @@ public interface KbRetrievalPort {
     /** 条款是否存在（用于反馈校验）。 */
     boolean clauseExists(long clauseId);
 
+    /**
+     * 取单条“可解读”的条款（F2 条款解读用，m4-spec §3）：仅当前现行版本且已发布、文档未删除的条款。
+     * 不存在 / 未发布 / 非现行 → 返回 null。
+     */
+    InterpretableClause clauseForInterpret(long clauseId);
+
+    /** 可解读条款（含版本与文档题录；publishedAt/effectiveDate 供响应展示）。 */
+    record InterpretableClause(long clauseId, String clauseNo, String clauseTitle, int clauseLevel,
+            String mandatory, String textContent, java.util.List<KbAnchor> anchors,
+            long standardVersionId, String versionLabel, String standardNo, String standardName,
+            String effectStatus, boolean isCustomUnverified, java.time.OffsetDateTime publishedAt,
+            String effectiveDate, long documentId) {
+    }
+
     /** 待建索引的版本：versionId 为空 → 全部“现行且 EFFECTIVE”的版本；非空 → 该版本（必须已发布，否则空列表）。 */
     java.util.List<IndexableVersion> listIndexableVersions(Long versionIdOrNull);
 

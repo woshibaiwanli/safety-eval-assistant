@@ -12,6 +12,8 @@ import com.sae.ai.api.F1RerankCommand;
 import com.sae.ai.api.F1RerankItem;
 import com.sae.ai.api.F1RerankResult;
 import com.sae.ai.api.F1Source;
+import com.sae.ai.api.F2InterpretCommand;
+import com.sae.ai.api.F2InterpretResult;
 import com.sae.ai.infra.AiProperties;
 import com.sae.ai.infra.OpenAiCompatibleAiProvider;
 import com.sun.net.httpserver.HttpExchange;
@@ -160,6 +162,27 @@ class AiProviderAdapterTest {
 
     private static EmbedCommand embedCommand() {
         return new EmbedCommand(List.of("灭火器压力表超压"), AiPurpose.EMBED_QUERY, 1L, "TEST", null);
+    }
+
+    private static final String CLAUSE_TEXT = "每台风力发电机组的机舱内应配置不少于两具手提式干粉灭火器，"
+            + "并固定在便于取用的位置。场站应明确灭火器的检查周期。";
+
+    private static F2InterpretCommand interpretCommand() {
+        return new F2InterpretCommand("5", "SYN-LXFD-04-001", "风机机舱灭火器配置与检查", "SYN-LXFD-2026",
+                "陆上风电评估演示标准（合成）", CLAUSE_TEXT, "企业/场站：示范陆上风电场；行业：陆上风电",
+                "R-FIRE-001 灭火器未按要求检查或失效", "请重点关注机舱灭火器");
+    }
+
+    private static String validInterpretJson() {
+        return "{\"applicableScope\":\"本条款适用于陆上风电场所\","
+                + "\"requirementPoints\":[{\"text\":\"要求点1：配置灭火器\",\"sourceLabel\":\"ORIGINAL\","
+                + "\"quote\":\"每台风力发电机组的机舱内应配置不少于两具手提式干粉灭火器\"},"
+                + "{\"text\":\"推演：建立检查闭环\",\"sourceLabel\":\"INFERENCE\",\"quote\":null}],"
+                + "\"checklist\":[{\"type\":\"DOCUMENT\",\"object\":\"制度与台账\",\"action\":\"查阅\","
+                + "\"evidence\":\"记录\",\"judgment\":\"覆盖\",\"sampling\":\"抽查\"}],"
+                + "\"commonIssues\":[{\"text\":\"未周期检查\",\"source\":\"RULE_KB\",\"ruleCode\":\"R-FIRE-001\"}],"
+                + "\"responsibilities\":[{\"role\":\"安全管理部门\",\"reason\":\"牵头\"}],"
+                + "\"uncertainties\":[\"需确认制度覆盖\"]}";
     }
 
     // ------------------------------------------------------------------ embed
@@ -361,6 +384,93 @@ class AiProviderAdapterTest {
             F1RerankResult result = provider.rerankF1(rerankCommand());
 
             assertThat(result.items().get(0).reason()).hasSize(120);
+        }
+    }
+
+    // ------------------------------------------------------------------ chat / interpretF2
+
+    @Test
+    void interpretSuccessParsesJsonAndSendsDataSections() throws Exception {
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 200, chatResponse(validInterpretJson(), 300, 80)))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl()));
+
+            F2InterpretResult result = provider.interpretF2(interpretCommand());
+
+            assertThat(result.succeeded()).isTrue();
+            assertThat(result.promptKey()).isEqualTo("f2-interpret");
+            assertThat(result.promptVersion()).isEqualTo("f2-interpret@v1");
+            assertThat(result.modelId()).isEqualTo("real-chat");
+            assertThat(result.json()).isEqualTo(validInterpretJson());
+            assertThat(result.confidence()).isEqualTo("MEDIUM");
+            assertThat(result.promptTokens()).isEqualTo(300);
+            assertThat(result.completionTokens()).isEqualTo(80);
+            assertThat(result.aiCallId()).isNull();
+
+            assertThat(server.calls()).isEqualTo(1);
+            String requestBody = server.bodies().get(0);
+            assertThat(requestBody)
+                    .contains("\"model\":\"real-chat\"")
+                    .contains("\"temperature\":0")
+                    .contains("\"max_tokens\":256")
+                    .contains("\"response_format\":{\"type\":\"json_object\"}")
+                    .contains("<clause clauseId=\\\"5\\\" clauseNo=\\\"SYN-LXFD-04-001\\\"")
+                    .contains("<profile>企业/场站：示范陆上风电场；行业：陆上风电</profile>")
+                    .contains("<rules>R-FIRE-001 灭火器未按要求检查或失效</rules>")
+                    .contains("<supplement>请重点关注机舱灭火器</supplement>");
+        }
+    }
+
+    @Test
+    void interpretInvalidOutputIsRepairedOnSecondAttempt() throws Exception {
+        String invalid = "{\"applicableScope\":\"范围\",\"requirementPoints\":[{\"text\":\"要求\",\"sourceLabel\":\"MAYBE\"}]}";
+        AtomicInteger counter = new AtomicInteger();
+        try (FakeServer server = new FakeServer(ex -> {
+            int n = counter.incrementAndGet();
+            respond(ex, 200, chatResponse(n == 1 ? invalid : validInterpretJson(), 100, 20));
+        })) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl()));
+
+            F2InterpretResult result = provider.interpretF2(interpretCommand());
+
+            assertThat(result.succeeded()).isTrue();
+            assertThat(result.json()).isEqualTo(validInterpretJson());
+            assertThat(server.calls()).isEqualTo(2);
+            String repairBody = server.bodies().get(1);
+            assertThat(repairBody)
+                    .contains("上一次输出不合法")
+                    .contains("sourceLabel 取值非法")
+                    .contains("\"role\":\"assistant\"");
+        }
+    }
+
+    @Test
+    void interpretTwiceInvalidThrowsOutputInvalid() throws Exception {
+        String invalid = "{\"applicableScope\":\"范围\",\"requirementPoints\":\"不是数组\"}";
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 200, chatResponse(invalid, 50, 10)))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl()));
+
+            AiUnavailableException ex = catchThrowableOfType(() -> provider.interpretF2(interpretCommand()),
+                    AiUnavailableException.class);
+
+            assertThat(ex).isNotNull();
+            assertThat(ex.reason()).isEqualTo(AiDegradeReason.AI_OUTPUT_INVALID);
+            assertThat(ex.getMessage()).contains("修复重试后仍不合法");
+            assertThat(server.calls()).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void interpretMissingApiKeyIsNotConfiguredWithoutHttpCall() throws Exception {
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 200, chatResponse(validInterpretJson(), 10, 10)))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl(), "", "real-chat", "real-embed", 2000));
+
+            AiUnavailableException ex = catchThrowableOfType(() -> provider.interpretF2(interpretCommand()),
+                    AiUnavailableException.class);
+
+            assertThat(ex).isNotNull();
+            assertThat(ex.reason()).isEqualTo(AiDegradeReason.AI_NOT_CONFIGURED);
+            assertThat(ex.getMessage()).contains("未配置真实模型").doesNotContain("sk-");
+            assertThat(server.calls()).isZero();
         }
     }
 
