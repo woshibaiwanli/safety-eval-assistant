@@ -12,12 +12,14 @@ const router = useRouter();
 const auth = useAuthStore();
 const meta = useMetaStore();
 
-/** 菜单：标准匹配所有登录角色可见；规则库、检索测试仅 ADMIN 可见 */
+/** 菜单：标准匹配/问题单/复核台账所有登录角色可见；规则库、检索测试仅 ADMIN 可见 */
 const navItems = computed(() => {
   const items = [
     { path: '/workbench', label: '工作台' },
     { path: '/projects', label: '项目' },
     { path: '/match', label: '标准匹配' },
+    { path: '/issues', label: '问题单' },
+    { path: '/ledger', label: '复核台账' },
     { path: '/kb', label: '知识库' },
   ];
   if (auth.hasRole('ADMIN')) {
@@ -43,6 +45,13 @@ const activeNav = computed(() => {
   }
   if (path.startsWith('/match')) {
     return '/match';
+  }
+  // 问题单详情/整改方案均归入「问题单」高亮
+  if (path.startsWith('/issues') || path.startsWith('/remediations')) {
+    return '/issues';
+  }
+  if (path.startsWith('/ledger')) {
+    return '/ledger';
   }
   return path;
 });

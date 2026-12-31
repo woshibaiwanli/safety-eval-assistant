@@ -251,6 +251,17 @@ function handleFeedbackSubmitted(payload: { clauseId: string }): void {
   feedbackDone.value = { ...feedbackDone.value, [payload.clauseId]: true };
 }
 
+// ---------- 带入问题单（F3，M5）：携带条款与项目跳转问题单工作台 ----------
+function bringToIssue(item: SearchItem): void {
+  void router.push({
+    path: '/issues',
+    query: {
+      clauseId: item.clauseId,
+      ...(projectId.value ? { projectId: projectId.value } : {}),
+    },
+  });
+}
+
 // ---------- 项目下拉与最近检索 ----------
 const recentSearches = ref<RecentSearch[]>([]);
 
@@ -535,6 +546,7 @@ onBeforeUnmount(() => {
             :item="item"
             :feedback-done="feedbackDone[item.clauseId] === true"
             @feedback="openFeedback"
+            @bring-to-issue="bringToIssue"
           />
         </template>
 

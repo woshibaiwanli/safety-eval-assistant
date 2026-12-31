@@ -26,7 +26,11 @@ const props = withDefaults(
   { feedbackDone: false },
 );
 
-const emit = defineEmits<{ (e: 'feedback', item: SearchItem): void }>();
+const emit = defineEmits<{
+  (e: 'feedback', item: SearchItem): void;
+  /** M5 开放：把该条款作为依据带入问题单（F3） */
+  (e: 'bring-to-issue', item: SearchItem): void;
+}>();
 
 /** 原文最多展示 220 字，超出折叠 */
 const QUOTE_PREVIEW_LIMIT = 220;
@@ -262,19 +266,12 @@ function handleFeedback(): void {
       >
         已反馈·待处理
       </el-tag>
-      <el-tooltip
-        content="M5 里程碑开放：将条款作为依据带入问题单（F3）"
-        placement="top"
+      <el-button
+        size="small"
+        @click="emit('bring-to-issue', item)"
       >
-        <span class="candidate-card__disabled-wrap">
-          <el-button
-            size="small"
-            disabled
-          >
-            带入 F3（M5 开放）
-          </el-button>
-        </span>
-      </el-tooltip>
+        带入问题单
+      </el-button>
       <el-tooltip
         content="M4 里程碑开放：生成条款解读（F2）"
         placement="top"
