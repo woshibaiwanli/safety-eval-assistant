@@ -86,6 +86,15 @@ sae:
     rerank-max-candidates: ${SAE_AI_RERANK_MAX_CANDIDATES:8}
     chat-model: ${SAE_AI_CHAT_MODEL:}
     embedding-model: ${SAE_AI_EMBEDDING_MODEL:}
+  # ---------- Agent（M8）：ReAct 循环与执行器；会话/消息/运行/步骤全部落库 ----------
+  agent:
+    max-steps: ${SAE_AGENT_MAX_STEPS:6}                          # 一次运行允许的工具调用次数上限（之后强制收尾 1 次）
+    history-message-limit: ${SAE_AGENT_HISTORY_MESSAGE_LIMIT:8}  # 带入提示词的历史消息条数上限
+    worker-pool-size: ${SAE_AGENT_WORKER_POOL_SIZE:2}             # 并发执行线程数
+    queue-capacity: ${SAE_AGENT_QUEUE_CAPACITY:32}               # 等待队列长度（满则 503 AGENT_4001）
+    tool-timeout-ms: ${SAE_AGENT_TOOL_TIMEOUT_MS:20000}          # 单个工具执行超时（毫秒）
+    max-input-length: ${SAE_AGENT_MAX_INPUT_LENGTH:2000}         # 单条用户输入最大字符数
+    max-output-tokens: ${SAE_AGENT_MAX_OUTPUT_TOKENS:1200}       # 每次决策输出 token 上限
   retrieval:
     keyword-top-n: ${SAE_RETRIEVAL_KEYWORD_TOP_N:40}
     vector-top-n: ${SAE_RETRIEVAL_VECTOR_TOP_N:40}

@@ -84,4 +84,7 @@ public final class AuditActions {
 
     // 复核台账（M5）
     public static final String LEDGER_EXPORTED = "LEDGER_EXPORTED";
+
+    // Agent（M8）
+    public static final String AGENT_RUN_FINISHED = "AGENT_RUN_FINISHED";
 }
