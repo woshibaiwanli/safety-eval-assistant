@@ -155,8 +155,9 @@ describe('utils/system 格式化', () => {
     expect(prettyJson([1, 'a'])).toBe('[\n  1,\n  "a"\n]');
   });
 
-  it('formatDateTime 复用 @/utils/format：+08:00 时间可读输出，空值 —', () => {
-    expect(formatDateTime('2026-12-30T09:00:00+08:00')).toBe('2026-12-30 09:00');
+  it('formatDateTime 复用 @/utils/format：按本地时区格式化可读输出（不依赖运行环境时区），空值 —', () => {
+    // 用无偏移的本地时间字面量断言，避免 CI（UTC）与本地（+08:00）时区差异导致假失败
+    expect(formatDateTime('2026-12-30T09:00:00')).toBe('2026-12-30 09:00');
     expect(formatDateTime(null)).toBe('—');
     expect(formatDateTime('not-a-date')).toBe('not-a-date');
   });
