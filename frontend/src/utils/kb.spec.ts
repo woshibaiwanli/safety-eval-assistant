@@ -6,7 +6,9 @@ import {
   documentStatusTagType,
   documentStatusText,
   documentStatusType,
+  effectStatusTagType,
   formatAnchorDetail,
+  formatEffectStatus,
   formatAnchorPages,
   formatCheckCode,
   formatClauseCountText,
@@ -94,6 +96,24 @@ describe('kb 枚举中文映射', () => {
     expect(formatClauseStatus('INVALID')).toBe('已失效');
     expect(clauseStatusTagType('CURRENT')).toBe('success');
     expect(clauseStatusTagType('INVALID')).toBe('danger');
+  });
+
+  it('生效状态：现行 / 已废止 / 已被替代 / 草稿 / 未生效', () => {
+    expect(formatEffectStatus('EFFECTIVE')).toBe('现行');
+    expect(formatEffectStatus('REPEALED')).toBe('已废止');
+    expect(formatEffectStatus('SUPERSEDED')).toBe('已被替代');
+    expect(formatEffectStatus('DRAFT')).toBe('草稿');
+    expect(formatEffectStatus('NOT_EFFECTIVE')).toBe('未生效');
+    expect(formatEffectStatus(null)).toBe('—');
+    expect(formatEffectStatus('OTHER')).toBe('OTHER');
+
+    expect(effectStatusTagType('EFFECTIVE')).toBe('success');
+    expect(effectStatusTagType('REPEALED')).toBe('danger');
+    expect(effectStatusTagType('SUPERSEDED')).toBe('warning');
+    expect(effectStatusTagType('DRAFT')).toBe('info');
+    expect(effectStatusTagType('NOT_EFFECTIVE')).toBe('info');
+    expect(effectStatusTagType(undefined)).toBe('info');
+    expect(effectStatusTagType('OTHER')).toBe('info');
   });
 
   it('停用动作与校验项编码', () => {

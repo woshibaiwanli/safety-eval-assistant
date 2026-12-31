@@ -1,19 +1,26 @@
 /**
- * 设计令牌（M1 落地基础部分：主色 / 背景 / 文字 / 语义色）
- * 取自 phase2-frontend §5.1，此处按可落地的部分落成 CSS 变量，后续里程碑可继续补充。
+ * 全局设计令牌（生产级视觉基线）。
+ * - 保留全部既有 --sa-* 变量名，避免破坏各页面 scoped 样式；
+ * - 新增：阴影 / 圆角 / 表面层级 / 焦点环 等令牌；
+ * - Element Plus 主题变量统一在此覆盖（主色保持蓝系 #2563eb）。
  */
 :root {
-  /* 品牌与中性色 */
+  /* ---------- 品牌与中性色 ---------- */
   --sa-color-primary: #2563eb;
-  --sa-bg-page: #f5f7fa;
+  --sa-color-primary-hover: #1d4ed8;
+  --sa-color-primary-soft: #eff6ff;
+  --sa-bg-page: #f4f6fb;
   --sa-bg-card: #ffffff;
   --sa-bg-header: #ffffff;
   --sa-bg-hover: #eff6ff;
-  --sa-border: #e5e7eb;
+  --sa-bg-subtle: #f8fafc;
+  --sa-border: #e4e8ef;
+  --sa-border-strong: #cbd5e1;
   --sa-text-primary: #0f172a;
   --sa-text-secondary: #64748b;
+  --sa-text-tertiary: #94a3b8;
 
-  /* 语义色：三类信息来源与状态 */
+  /* ---------- 语义色：三类信息来源与状态 ---------- */
   --sa-original-text: #1e40af;
   --sa-original-bg: #eff6ff;
   --sa-original-border: #93c5fd;
@@ -28,10 +35,26 @@
   --sa-danger-border: #fecaca;
   --sa-success: #16a34a;
 
-  /* 断点基线（最小 1280 宽，1440 基准） */
+  /* ---------- 圆角 / 阴影 / 焦点环 ---------- */
+  --sa-radius-sm: 6px;
+  --sa-radius: 10px;
+  --sa-radius-lg: 14px;
+  --sa-radius-pill: 999px;
+  --sa-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --sa-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 8px -2px rgba(15, 23, 42, 0.06);
+  --sa-shadow-md: 0 2px 4px rgba(15, 23, 42, 0.04), 0 10px 24px -10px rgba(15, 23, 42, 0.14);
+  --sa-shadow-lg: 0 12px 32px -12px rgba(15, 23, 42, 0.2), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --sa-focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.28);
+
+  /* ---------- 字体 ---------- */
+  --sa-font-sans: 'Inter', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC',
+    'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --sa-font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+
+  /* ---------- 断点基线（最小 1280 宽，1440 基准） ---------- */
   --sa-min-width: 1280px;
 
-  /* Element Plus 主题变量覆盖 */
+  /* ---------- Element Plus 主题变量覆盖 ---------- */
   --el-color-primary: #2563eb;
   --el-color-primary-light-3: #60a5fa;
   --el-color-primary-light-5: #93c5fd;
@@ -41,8 +64,18 @@
   --el-color-primary-dark-2: #1d4ed8;
   --el-color-danger: #dc2626;
   --el-color-success: #16a34a;
-  --el-border-radius-base: 4px;
+  --el-color-warning: #d97706;
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-border-color: #e4e8ef;
+  --el-border-color-light: #edf0f5;
+  --el-border-color-lighter: #f1f4f8;
+  --el-text-color-primary: #0f172a;
+  --el-text-color-regular: #334155;
+  --el-text-color-secondary: #64748b;
   --el-font-size-base: 14px;
+  --el-font-family: var(--sa-font-sans);
+  --el-box-shadow-light: var(--sa-shadow-md);
 }
 
 html,
@@ -52,16 +85,149 @@ body,
   margin: 0;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   min-width: var(--sa-min-width);
-  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-family: var(--sa-font-sans);
   font-size: 14px;
   line-height: 22px;
   color: var(--sa-text-primary);
   background: var(--sa-bg-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
+/* 全局键盘焦点可见（鼠标点击不触发） */
+:focus-visible {
+  outline: 2px solid var(--sa-color-primary);
+  outline-offset: 2px;
+  border-radius: var(--sa-radius-sm);
+}
+
+/* 细腻滚动条（Chromium / WebKit；Firefox 走 scrollbar-*） */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+/* ---------- Element Plus 细节统一 ---------- */
 .el-card {
-  --el-card-padding: 16px;
+  --el-card-padding: 18px;
+  --el-card-border-radius: var(--sa-radius);
+  border-color: var(--sa-border);
+  border-radius: var(--sa-radius);
+  box-shadow: var(--sa-shadow-xs);
+}
+
+.el-card.is-never-shadow {
+  box-shadow: var(--sa-shadow-xs);
+}
+
+.el-button {
   border-radius: 8px;
+  font-weight: 500;
+}
+
+.el-button--primary {
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.24);
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  border-radius: 8px;
+  transition: box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--sa-color-primary) inset, var(--sa-focus-ring);
+}
+
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--sa-color-primary) inset, var(--sa-focus-ring);
+}
+
+.el-dialog {
+  --el-dialog-border-radius: var(--sa-radius-lg);
+  border-radius: var(--sa-radius-lg);
+  box-shadow: var(--sa-shadow-lg);
+}
+
+.el-dialog__header {
+  padding-bottom: 12px;
+  margin-right: 0;
+  border-bottom: 1px solid var(--sa-border);
+}
+
+.el-dialog__title {
+  font-weight: 600;
+  color: var(--sa-text-primary);
+}
+
+.el-table {
+  --el-table-header-bg-color: #f8fafc;
+  --el-table-header-text-color: #475569;
+  --el-table-border-color: #edf0f5;
+  --el-table-row-hover-bg-color: #f5f9ff;
+  font-size: 13.5px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+}
+
+.el-tag {
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.el-pagination {
+  --el-pagination-border-radius: 6px;
+}
+
+.el-message-box {
+  border-radius: var(--sa-radius-lg);
+  box-shadow: var(--sa-shadow-lg);
+}
+
+.el-dropdown-menu__item {
+  border-radius: 6px;
+  margin: 2px 6px;
+  padding: 7px 12px;
+}
+
+.el-descriptions__label {
+  color: var(--sa-text-secondary);
+  font-weight: 500;
+}
+
+pre {
+  font-family: var(--sa-font-mono);
 }

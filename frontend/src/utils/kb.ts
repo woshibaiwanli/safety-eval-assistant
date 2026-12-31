@@ -45,6 +45,31 @@ const DEACTIVATE_ACTION_MAP: Record<string, string> = {
   SUPERSEDE: '替代',
 };
 
+/** 条款/版本生效状态（effectStatus：现行/已废止/已被替代/草稿/未生效） */
+const EFFECT_STATUS_MAP: Record<string, Labeled> = {
+  EFFECTIVE: { label: '现行', type: 'success' },
+  REPEALED: { label: '已废止', type: 'danger' },
+  SUPERSEDED: { label: '已被替代', type: 'warning' },
+  DRAFT: { label: '草稿', type: 'info' },
+  NOT_EFFECTIVE: { label: '未生效', type: 'info' },
+};
+
+/** 生效状态中文标签；空值返回 —，未知值原样返回 */
+export function formatEffectStatus(status: string | null | undefined): string {
+  if (!status) {
+    return '—';
+  }
+  return EFFECT_STATUS_MAP[status]?.label ?? status;
+}
+
+/** 生效状态对应的 el-tag 类型；未知值回落 info */
+export function effectStatusTagType(status: string | null | undefined): TagType {
+  if (!status) {
+    return 'info';
+  }
+  return EFFECT_STATUS_MAP[status]?.type ?? 'info';
+}
+
 /** 发布校验项（blocker / warning）与停用提示的中文说明 */
 const CHECK_CODE_MAP: Record<string, string> = {
   NO_CLAUSES: '没有条款',
