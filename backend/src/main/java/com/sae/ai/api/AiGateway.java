@@ -27,6 +27,20 @@ public interface AiGateway {
      */
     F1RerankResult rerankF1(F1RerankCommand command);
 
+    /**
+     * F3 六要素抽取（"宁缺勿编"：只抽取输入中明确出现的内容，模糊词转追问，绝不编造日期/编号/型号/条款/分值）。
+     * 任何模型侧失败都不抛异常，而是返回 succeeded=false + degradeReason；写 ai_call_log（purpose=F3_EXTRACT）；
+     * 对 inputText 做注入扫描，命中加 INJECTION_SUSPECTED 告警。
+     */
+    F3ExtractResult extractF3(F3ExtractCommand command);
+
+    /**
+     * F4-1 单条整改生成（纠正/预防/附加措施；不得降低标准、不得编造法规；无档案 owner=【待确认责任部门】）。
+     * 任何模型侧失败都不抛异常，而是返回 succeeded=false + degradeReason；写 ai_call_log（purpose=F4_SINGLE）；
+     * 对 defect 做注入扫描，命中加 INJECTION_SUSPECTED 告警。
+     */
+    F4RemediateResult remediateF4(F4RemediateCommand command);
+
     /** 未调用模型但需落一条 ai_call_log（如阈值拒答/前置拒绝），status=REJECTED_INSUFFICIENT_EVIDENCE，返回 aiCallId。 */
     String recordSkipped(AiPurpose purpose, Long actorId, String requestExcerpt, String reason);
 }

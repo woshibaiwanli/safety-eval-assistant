@@ -8,7 +8,15 @@ import com.sae.ai.api.F1RerankCommand;
 import com.sae.ai.api.F1RerankItem;
 import com.sae.ai.api.F1RerankResult;
 import com.sae.ai.api.F1Source;
+import com.sae.ai.api.F3ExtractCommand;
+import com.sae.ai.api.F3ExtractResult;
+import com.sae.ai.api.F3FollowUp;
+import com.sae.ai.api.F3Slot;
+import com.sae.ai.api.F4Measure;
+import com.sae.ai.api.F4RemediateCommand;
+import com.sae.ai.api.F4RemediateResult;
 import com.sae.ai.app.AiProvider;
+import com.sae.ai.domain.MarkdownPromptTemplates;
 import com.sae.ai.domain.PromptTemplates;
 import com.sae.ai.domain.TokenEstimator;
 import java.net.SocketTimeoutException;
@@ -53,7 +61,12 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
             "未配置真实模型：请检查 .env 的 AI_BASE_URL / AI_API_KEY / 模型名";
     private static final Set<String> RELEVANCE_VALUES = Set.of("STRONG", "WEAK", "NONE");
     private static final Set<String> CONFIDENCE_VALUES = Set.of("HIGH", "MEDIUM", "LOW");
+    private static final Set<String> F3_SLOT_KEYS =
+            Set.of("time", "location", "object", "quantity", "personnel", "defect", "risk");
+    private static final Set<String> F3_INPUT_TYPES = Set.of("DATE", "TEXT", "NUMBER", "SELECT");
+    private static final Set<String> F4_SOURCE_LABELS = Set.of("BASED_ON_FACT", "AI_SUGGESTION");
     private static final int REASON_MAX_CHARS = 120;
+    private static final int F3_TEXT_MAX_CHARS = 200;
 
     private final AiProperties props;
     private final ObjectMapper objectMapper;
@@ -338,6 +351,356 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
         return new F1RerankResult(true, null, PromptTemplates.PROMPT_KEY, PromptTemplates.PROMPT_VERSION,
                 props.chatModel(), items, overallConfidence, List.of(), null,
                 promptTokens, completionTokens, durationMs, false);
+    }
+
+    // ------------------------------------------------------------------ extractF3（REAL）
+
+    @Override
+    public F3ExtractResult extractF3(F3ExtractCommand command) {
+        requireConfigured();
+        long startNanos = System.nanoTime();
+        String inputText = command.inputText() == null ? "" : command.inputText();
+
+        List<Map<String, Object>> messages = new ArrayList<>();
+        messages.add(message("system", MarkdownPromptTemplates.F3_EXTRACT.systemPrompt()));
+        messages.add(message("user", buildF3UserPrompt(command)));
+
+        ChatReply first = chat(messages);
+        ParseResult parsed = parseF3(first.content());
+        if (parsed.error() != null) {
+            // 1 次修复重试：追加 assistant（上次原文）+ user（修复指令）
+            messages.add(message("assistant", first.content()));
+            messages.add(message("user", "上一次输出不合法：" + parsed.error() + "。只返回符合 Schema 的 JSON，不要其他文字。"));
+            ChatReply second = chat(messages);
+            int promptTokens = first.promptTokens() + second.promptTokens();
+            int completionTokens = first.completionTokens() + second.completionTokens();
+            parsed = parseF3(second.content());
+            if (parsed.error() != null) {
+                throw new AiUnavailableException(AiDegradeReason.AI_OUTPUT_INVALID,
+                        "模型输出不合法（修复重试后仍不合法）：" + parsed.error());
+            }
+            return f3Result(parsed, promptTokens, completionTokens, startNanos);
+        }
+        return f3Result(parsed, first.promptTokens(), first.completionTokens(), startNanos);
+    }
+
+    private F3ExtractResult f3Result(ParseResult parsed, int promptTokens, int completionTokens, long startNanos) {
+        @SuppressWarnings("unchecked")
+        List<F3Slot> slots = (List<F3Slot>) parsed.payload("slots");
+        @SuppressWarnings("unchecked")
+        List<F3FollowUp> followups = (List<F3FollowUp>) parsed.payload("followups");
+        @SuppressWarnings("unchecked")
+        List<String> placeholders = (List<String>) parsed.payload("placeholders");
+        long durationMs = elapsedMs(startNanos);
+        int explicitCount = 0;
+        for (F3Slot slot : slots) {
+            if (slot.explicit()) {
+                explicitCount++;
+            }
+        }
+        String confidence = explicitCount >= 3 ? "MEDIUM" : "LOW";
+        return new F3ExtractResult(true, null, MarkdownPromptTemplates.F3_EXTRACT_KEY,
+                MarkdownPromptTemplates.F3_EXTRACT_VERSION, props.chatModel(), slots, followups,
+                placeholders, confidence, List.of(), null,
+                promptTokens, completionTokens, durationMs, false);
+    }
+
+    private String buildF3UserPrompt(F3ExtractCommand command) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("<input>").append(escapeXml(command.inputText())).append("</input>\n");
+        sb.append("<profile>").append(escapeXml(command.profileSummary())).append("</profile>\n");
+        sb.append("<clause_path>").append(escapeXml(command.clauseNoPath())).append("</clause_path>");
+        return sb.toString();
+    }
+
+    /** 解析并校验 F3 输出（slots/followups/placeholders）。error 非 null 表示不合法。 */
+    private ParseResult parseF3(String rawContent) {
+        String json = stripCodeFences(rawContent);
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(json);
+        } catch (RuntimeException ex) {
+            return ParseResult.error("输出不是合法 JSON");
+        }
+        if (root == null || !root.isObject()) {
+            return ParseResult.error("输出顶层必须是 JSON 对象");
+        }
+
+        List<F3Slot> slots = new ArrayList<>();
+        JsonNode slotsNode = root.path("slots");
+        if (!slotsNode.isMissingNode() && !slotsNode.isArray()) {
+            return ParseResult.error("slots 必须是数组");
+        }
+        if (slotsNode.isArray()) {
+            for (int i = 0; i < slotsNode.size(); i++) {
+                JsonNode node = slotsNode.get(i);
+                if (node == null || !node.isObject()) {
+                    return ParseResult.error("slots[" + i + "] 不是对象");
+                }
+                String key = textOrNull(node.path("key"));
+                if (key == null || !F3_SLOT_KEYS.contains(key)) {
+                    return ParseResult.error("slots[" + i + "].key 非法：" + clip(key, 32));
+                }
+                String value = textOrNull(node.path("value"));
+                String unit = textOrNull(node.path("unit"));
+                String rawEvidence = textOrNull(node.path("rawEvidence"));
+                boolean explicit = node.path("explicit").isBoolean() && node.path("explicit").asBoolean();
+                if (value != null && value.length() > F3_TEXT_MAX_CHARS) {
+                    value = value.substring(0, F3_TEXT_MAX_CHARS);
+                }
+                slots.add(new F3Slot(key, slotLabel(key), value, unit, "USER_INPUT", explicit,
+                        clip(rawEvidence, F3_TEXT_MAX_CHARS)));
+            }
+        }
+
+        List<F3FollowUp> followups = new ArrayList<>();
+        JsonNode followupsNode = root.path("followups");
+        if (!followupsNode.isMissingNode() && !followupsNode.isArray()) {
+            return ParseResult.error("followups 必须是数组");
+        }
+        if (followupsNode.isArray()) {
+            for (int i = 0; i < followupsNode.size(); i++) {
+                JsonNode node = followupsNode.get(i);
+                if (node == null || !node.isObject()) {
+                    return ParseResult.error("followups[" + i + "] 不是对象");
+                }
+                String field = textOrNull(node.path("field"));
+                if (field == null || !F3_SLOT_KEYS.contains(field)) {
+                    return ParseResult.error("followups[" + i + "].field 非法：" + clip(field, 32));
+                }
+                String label = textOrNull(node.path("label"));
+                String why = textOrNull(node.path("why"));
+                String inputType = textOrNull(node.path("inputType"));
+                if (inputType == null) {
+                    inputType = "TEXT";
+                }
+                inputType = inputType.toUpperCase(Locale.ROOT);
+                if (!F3_INPUT_TYPES.contains(inputType)) {
+                    return ParseResult.error("followups[" + i + "].inputType 取值非法：" + clip(inputType, 16));
+                }
+                boolean required = !node.path("required").isBoolean() || node.path("required").asBoolean();
+                followups.add(new F3FollowUp(field, label != null ? label : slotLabel(field),
+                        clip(why, REASON_MAX_CHARS), inputType, required, textOrNull(node.path("options"))));
+            }
+        }
+
+        List<String> placeholders = new ArrayList<>();
+        JsonNode placeholdersNode = root.path("placeholders");
+        if (!placeholdersNode.isMissingNode() && !placeholdersNode.isArray()) {
+            return ParseResult.error("placeholders 必须是数组");
+        }
+        if (placeholdersNode.isArray()) {
+            for (int i = 0; i < placeholdersNode.size(); i++) {
+                JsonNode node = placeholdersNode.get(i);
+                if (node == null || !node.isTextual()) {
+                    return ParseResult.error("placeholders[" + i + "] 不是字符串");
+                }
+                placeholders.add(node.asString().strip());
+            }
+        }
+        return ParseResult.of(Map.of("slots", slots, "followups", followups, "placeholders", placeholders));
+    }
+
+    // ------------------------------------------------------------------ remediateF4（REAL）
+
+    @Override
+    public F4RemediateResult remediateF4(F4RemediateCommand command) {
+        requireConfigured();
+        long startNanos = System.nanoTime();
+
+        List<Map<String, Object>> messages = new ArrayList<>();
+        messages.add(message("system", MarkdownPromptTemplates.F4_REMEDIATE.systemPrompt()));
+        messages.add(message("user", buildF4UserPrompt(command)));
+
+        ChatReply first = chat(messages);
+        ParseResult parsed = parseF4(first.content());
+        if (parsed.error() != null) {
+            // 1 次修复重试
+            messages.add(message("assistant", first.content()));
+            messages.add(message("user", "上一次输出不合法：" + parsed.error() + "。只返回符合 Schema 的 JSON，不要其他文字。"));
+            ChatReply second = chat(messages);
+            int promptTokens = first.promptTokens() + second.promptTokens();
+            int completionTokens = first.completionTokens() + second.completionTokens();
+            parsed = parseF4(second.content());
+            if (parsed.error() != null) {
+                throw new AiUnavailableException(AiDegradeReason.AI_OUTPUT_INVALID,
+                        "模型输出不合法（修复重试后仍不合法）：" + parsed.error());
+            }
+            return f4Result(parsed, promptTokens, completionTokens, startNanos);
+        }
+        return f4Result(parsed, first.promptTokens(), first.completionTokens(), startNanos);
+    }
+
+    private F4RemediateResult f4Result(ParseResult parsed, int promptTokens, int completionTokens, long startNanos) {
+        @SuppressWarnings("unchecked")
+        List<F4Measure> corrective = (List<F4Measure>) parsed.payload("corrective");
+        @SuppressWarnings("unchecked")
+        List<F4Measure> preventive = (List<F4Measure>) parsed.payload("preventive");
+        @SuppressWarnings("unchecked")
+        List<F4Measure> extraMeasures = (List<F4Measure>) parsed.payload("extraMeasures");
+        long durationMs = elapsedMs(startNanos);
+        String confidence = corrective.isEmpty() ? "LOW" : "MEDIUM";
+        return new F4RemediateResult(true, null, MarkdownPromptTemplates.F4_REMEDIATE_KEY,
+                MarkdownPromptTemplates.F4_REMEDIATE_VERSION, props.chatModel(), corrective, preventive,
+                extraMeasures, confidence, List.of(), null,
+                promptTokens, completionTokens, durationMs, false);
+    }
+
+    private String buildF4UserPrompt(F4RemediateCommand command) {
+        StringBuilder sb = new StringBuilder(512);
+        sb.append("<issue>");
+        sb.append("缺陷：").append(escapeXml(command.defect()));
+        sb.append("；地点/设备：").append(escapeXml(command.location()));
+        sb.append("；对象：").append(escapeXml(command.objectName()));
+        sb.append("；数量：").append(escapeXml(command.quantityText()));
+        sb.append("</issue>\n");
+        sb.append("<clause>");
+        sb.append("条款号：").append(escapeXml(command.clauseNo()));
+        sb.append("；标题：").append(escapeXml(command.clauseTitle()));
+        sb.append("；原文摘录：").append(escapeXml(command.clauseExcerpt()));
+        sb.append("</clause>\n");
+        sb.append("<rule>");
+        sb.append("规则编码：").append(escapeXml(command.ruleCode()));
+        sb.append("；等级：").append(escapeXml(command.ruleLevel()));
+        sb.append("；计分口径：").append(escapeXml(command.ruleSummary()));
+        sb.append("</rule>\n");
+        sb.append("<profile>").append(escapeXml(command.profileSummary())).append("</profile>\n");
+        sb.append("<severity>").append(escapeXml(command.severity())).append("</severity>");
+        return sb.toString();
+    }
+
+    /** 解析并校验 F4 输出（corrective/preventive/extraMeasures）。error 非 null 表示不合法。 */
+    private ParseResult parseF4(String rawContent) {
+        String json = stripCodeFences(rawContent);
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(json);
+        } catch (RuntimeException ex) {
+            return ParseResult.error("输出不是合法 JSON");
+        }
+        if (root == null || !root.isObject()) {
+            return ParseResult.error("输出顶层必须是 JSON 对象");
+        }
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        for (String listName : List.of("corrective", "preventive", "extraMeasures")) {
+            JsonNode arrayNode = root.path(listName);
+            if (!arrayNode.isArray()) {
+                return ParseResult.error("缺少 " + listName + " 数组");
+            }
+            List<F4Measure> measures = new ArrayList<>();
+            for (int i = 0; i < arrayNode.size(); i++) {
+                JsonNode node = arrayNode.get(i);
+                if (node == null || !node.isObject()) {
+                    return ParseResult.error(listName + "[" + i + "] 不是对象");
+                }
+                String action = textOrNull(node.path("action"));
+                if (action == null || action.isBlank()) {
+                    return ParseResult.error(listName + "[" + i + "].action 缺失");
+                }
+                String sourceLabel = textOrNull(node.path("sourceLabel"));
+                if (sourceLabel == null) {
+                    sourceLabel = "BASED_ON_FACT";
+                }
+                sourceLabel = sourceLabel.toUpperCase(Locale.ROOT);
+                if (!F4_SOURCE_LABELS.contains(sourceLabel)) {
+                    return ParseResult.error(listName + "[" + i + "].sourceLabel 取值非法：" + clip(sourceLabel, 24));
+                }
+                measures.add(new F4Measure(clip(action, REASON_MAX_CHARS),
+                        clip(textOrNull(node.path("object")), F3_TEXT_MAX_CHARS),
+                        clip(textOrNull(node.path("degree")), F3_TEXT_MAX_CHARS),
+                        clip(textOrNull(node.path("owner")), F3_TEXT_MAX_CHARS),
+                        clip(textOrNull(node.path("deadline")), 64),
+                        clip(textOrNull(node.path("verification")), F3_TEXT_MAX_CHARS),
+                        sourceLabel));
+            }
+            payload.put(listName, measures);
+        }
+        return ParseResult.of(payload);
+    }
+
+    // ------------------------------------------------------------------ 通用 chat 调用
+
+    /** 单次 chat 调用；返回 content 与 token 用量（解析失败返回 error）。 */
+    private ChatReply chat(List<Map<String, Object>> messages) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", props.chatModel());
+        body.put("messages", messages);
+        body.put("temperature", 0);
+        body.put("max_tokens", props.maxOutputTokens());
+        body.put("response_format", Map.of("type", "json_object"));
+        String response = postJson("/chat/completions", objectMapper.writeValueAsString(body));
+
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(response);
+        } catch (RuntimeException ex) {
+            return new ChatReply(null, estimatePromptTokens(messages), 0, "响应不是合法 JSON");
+        }
+        int promptTokens = intOrMinusOne(root.path("usage").path("prompt_tokens"));
+        int completionTokens = intOrMinusOne(root.path("usage").path("completion_tokens"));
+        if (promptTokens < 0) {
+            promptTokens = estimatePromptTokens(messages);
+        }
+        if (completionTokens < 0) {
+            completionTokens = 0;
+        }
+        JsonNode choices = root.path("choices");
+        if (!choices.isArray() || choices.isEmpty()) {
+            return new ChatReply(null, promptTokens, completionTokens, "响应缺少 choices");
+        }
+        JsonNode contentNode = choices.get(0).path("message").path("content");
+        if (!contentNode.isString() || contentNode.asString().isBlank()) {
+            return new ChatReply(null, promptTokens, completionTokens, "模型返回空内容");
+        }
+        return new ChatReply(contentNode.asString(), promptTokens, completionTokens, null);
+    }
+
+    /** 六要素槽位中文标签（与 StubF3ExtractPolicy.LABELS 一致）。 */
+    private static String slotLabel(String key) {
+        return switch (key) {
+            case "time" -> "时间";
+            case "location" -> "地点·设备";
+            case "object" -> "对象·数量";
+            case "quantity" -> "数量";
+            case "personnel" -> "人员·岗位";
+            case "defect" -> "事项·缺陷";
+            case "risk" -> "风险·后果";
+            default -> key;
+        };
+    }
+
+    private static String textOrNull(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        if (node.isTextual()) {
+            String value = node.asString().strip();
+            return value.isEmpty() ? null : value;
+        }
+        if (node.isNumber() || node.isBoolean()) {
+            return node.asText();
+        }
+        return null;
+    }
+
+    /** chat 单次回复（content 为 null 时 error 给出原因）。 */
+    private record ChatReply(String content, int promptTokens, int completionTokens, String error) {
+    }
+
+    /** 通用解析结果：payload 为解析产物；error 非 null 表示不合法。 */
+    private record ParseResult(Map<String, Object> payload, String error) {
+
+        static ParseResult of(Map<String, Object> payload) {
+            return new ParseResult(payload, null);
+        }
+
+        static ParseResult error(String message) {
+            return new ParseResult(null, message);
+        }
+
+        Object payload(String key) {
+            return payload.get(key);
+        }
     }
 
     /** 整体置信度：有 HIGH 或 ≥2 个 STRONG → HIGH；有 STRONG → MEDIUM；否则 LOW（与 Stub 策略一致）。 */
