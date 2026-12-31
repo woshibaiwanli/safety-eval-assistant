@@ -18,6 +18,7 @@ const navItems = computed(() => {
     { path: '/workbench', label: '工作台' },
     { path: '/projects', label: '项目' },
     { path: '/match', label: '标准匹配' },
+    { path: '/interpret', label: '条款解读' },
     { path: '/kb', label: '知识库' },
   ];
   if (auth.hasRole('ADMIN')) {
@@ -43,6 +44,9 @@ const activeNav = computed(() => {
   }
   if (path.startsWith('/match')) {
     return '/match';
+  }
+  if (path.startsWith('/interpret')) {
+    return '/interpret';
   }
   return path;
 });
