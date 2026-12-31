@@ -142,6 +142,22 @@ public class RemediationAppService {
 
     // ================================================================== 生成
 
+    /**
+     * 生成命令（F4-2 抽取的共用核心）：单条生成与批量行生成走同一套「读事实 → 调 AI → 事务写库」逻辑。
+     *
+     * @param issueId          问题单 id
+     * @param actorId          发起人 userId
+     * @param actorUsername    发起人用户名（审计用）
+     * @param actorIsAdmin     发起人是否 ADMIN（ADMIN 可生成他人问题单的方案）
+     * @param mode             LIVE（正式）/ DRAFT_REFERENCE（草稿参考）/ null（按问题单状态缺省）
+     * @param supplement       补充说明（可空，拼进 AI 上下文）
+     * @param ownerOverride    责任部门覆盖（可空，覆盖所有措施的 owner）
+     * @param deadlineOverride 时限覆盖（可空，覆盖所有措施的 deadline）
+     */
+    public record GenerateCommand(long issueId, long actorId, String actorUsername, boolean actorIsAdmin,
+                                  String mode, String supplement, String ownerOverride, String deadlineOverride) {
+    }
+
     /** POST /api/remediations → 201 RemediationDto。 */
     public RemediationDto create(RemediationCreateRequest request) {
         CurrentUser actor = currentUserProvider.requireCurrent();
@@ -166,25 +182,42 @@ public class RemediationAppService {
         if (!errors.isEmpty()) {
             throw new ApiException(ErrorCode.REM_1001, "整改方案入参校验失败", errors);
         }
+        long remediationId = generate(new GenerateCommand(issueId, userId, actor.username(), isAdmin(actor),
+                mode, null, null, null));
+        return detail(remediationId);
+    }
+
+    /**
+     * 共用生成核心（单条与批量行同用）：读问题单事实 → 归属/状态/既有方案校验 → 调 F4 生成
+     * → 事务写 remediation + v1 快照 + 审计。
+     *
+     * <p>事务边界：AI 调用不进事务；多表写包在一个事务里（批量任务处理器在 worker 线程逐行调用，
+     * 无外层事务时即「每行一个短事务」）。</p>
+     *
+     * @return remediationId
+     * @throws ApiException 问题单不存在/越权 → 404 REM-2001；未确认却要求 LIVE → 400 REM-1001；
+     *                      已有未删除方案 → 409 REM-2002；关键事实缺失 → 400 REM-1001；AI 失败 → 透传 SAE-AI-4001..4005
+     */
+    public long generate(GenerateCommand command) {
+        long issueId = command.issueId();
+        long userId = command.actorId();
 
         // ② 问题单读取与归属校验（本人或 ADMIN；不存在/越权统一 404）
         IssueFacts facts = issuePort().issueFacts(issueId);
         if (facts == null) {
-            throw new ApiException(ErrorCode.REM_2001, "问题单不存在：" + issueIdRaw);
+            throw new ApiException(ErrorCode.REM_2001, "问题单不存在：" + issueId);
         }
-        boolean isAdmin = isAdmin(actor);
-        if (facts.createdBy() != userId && !isAdmin) {
-            throw new ApiException(ErrorCode.REM_2001, "问题单不存在：" + issueIdRaw);
+        if (facts.createdBy() != userId && !command.actorIsAdmin()) {
+            throw new ApiException(ErrorCode.REM_2001, "问题单不存在：" + issueId);
         }
 
-        // ③ mode 决策：缺省 = CONFIRMED ? LIVE : DRAFT_REFERENCE；未确认不能显式要求 LIVE
+        // ③ mode 决策：缺省 = CONFIRMED ? LIVE : DRAFT_REFERENCE；未确认不能生成正式方案
+        String mode = command.mode();
         if (mode == null) {
             mode = "CONFIRMED".equals(facts.state()) ? MODE_LIVE : MODE_DRAFT_REFERENCE;
         } else if (MODE_LIVE.equals(mode) && !"CONFIRMED".equals(facts.state())) {
             throw new ApiException(ErrorCode.REM_1001,
-                    "问题单未确认（当前状态 " + facts.state() + "），只能生成草稿参考方案",
-                    List.of(new FieldErrorItem("mode", request.mode(),
-                            "未确认问题单仅可生成 DRAFT_REFERENCE")));
+                    "问题单未确认（当前状态 " + facts.state() + "），只能生成草稿参考方案");
         }
 
         // ④ 同一问题已有未删除方案 → 409
@@ -192,10 +225,14 @@ public class RemediationAppService {
             throw new ApiException(ErrorCode.REM_2002, "该问题已存在整改方案");
         }
 
-        // ⑤ 企业档案摘要（无档案不阻断，owner 由 AI 策略落【待确认责任部门】）
+        // ⑤ 企业档案摘要（无档案不阻断，owner 由 AI 策略落【待确认责任部门】）；补充说明拼进上下文
         String profileSummary = profilePort.findByProjectId(facts.projectId())
                 .map(RemediationAppService::buildProfileSummary)
                 .orElse("");
+        String supplement = trimmed(command.supplement());
+        if (!supplement.isEmpty()) {
+            profileSummary = profileSummary + "；补充说明：" + supplement;
+        }
         if (profileSummary.length() > PROFILE_SUMMARY_MAX) {
             profileSummary = profileSummary.substring(0, PROFILE_SUMMARY_MAX);
         }
@@ -207,23 +244,27 @@ public class RemediationAppService {
                     List.of(new FieldErrorItem("issueId", String.valueOf(issueId),
                             "请先在问题单中补充缺陷描述")));
         }
-        F4RemediateCommand command = new F4RemediateCommand(
+        F4RemediateCommand aiCommand = new F4RemediateCommand(
                 "ISSUE-" + issueId,
                 nz(facts.defect()), nz(facts.location()), nz(facts.objectName()), nz(facts.quantityText()),
                 nz(facts.clauseNo()), nz(facts.clauseTitle()), nz(facts.clauseExcerpt()),
                 nz(facts.ruleCode()), nz(facts.ruleLevel()), nz(facts.ruleSummary()),
                 profileSummary, nz(facts.ruleLevel()));
-        F4RemediateResult result = aiGateway.remediateF4(command);
+        F4RemediateResult result = aiGateway.remediateF4(aiCommand);
         if (result == null || !result.succeeded()) {
             throw aiFailure(result);
         }
-        List<MeasureDto> corrective = toMeasures(result.corrective());
-        List<MeasureDto> preventive = toMeasures(result.preventive());
-        List<MeasureDto> extraMeasures = toMeasures(result.extraMeasures());
+        List<MeasureDto> corrective = applyOverrides(toMeasures(result.corrective()),
+                command.ownerOverride(), command.deadlineOverride());
+        List<MeasureDto> preventive = applyOverrides(toMeasures(result.preventive()),
+                command.ownerOverride(), command.deadlineOverride());
+        List<MeasureDto> extraMeasures = applyOverrides(toMeasures(result.extraMeasures()),
+                command.ownerOverride(), command.deadlineOverride());
 
         // ⑦ 多表写进一个事务：remediation + remediation_version v1 + 审计
         String snapshotJson = writeSnapshot(facts);
         String resolvedMode = mode;
+        String actorUsername = command.actorUsername();
         long remediationId = transactionTemplate.execute(tx -> {
             long id = repository.insert(issueId, facts.projectId(), resolvedMode, snapshotJson, facts.clauseId(),
                     facts.clauseNo(), facts.ruleCode(), facts.ruleLevel(),
@@ -235,11 +276,29 @@ public class RemediationAppService {
             detail.put("issueId", issueId);
             detail.put("mode", resolvedMode);
             audit.record(new AuditRecord(AuditCategory.BUSINESS, AuditActions.REMEDIATION_GENERATED,
-                    userId, actor.username(), "ISSUE", String.valueOf(issueId),
+                    userId, actorUsername, "ISSUE", String.valueOf(issueId),
                     "生成整改方案（" + ("LIVE".equals(resolvedMode) ? "正式" : "草稿参考") + "）v1", detail));
             return id;
         });
-        return detail(remediationId);
+        return remediationId;
+    }
+
+    /** 覆盖语义（m6-spec §3）：owner/deadline 覆盖非空时替换该组所有措施对应字段（只换文案，不编造姓名）。 */
+    private static List<MeasureDto> applyOverrides(List<MeasureDto> measures, String ownerOverride,
+                                                   String deadlineOverride) {
+        boolean hasOwner = ownerOverride != null && !ownerOverride.isBlank();
+        boolean hasDeadline = deadlineOverride != null && !deadlineOverride.isBlank();
+        if (!hasOwner && !hasDeadline) {
+            return measures;
+        }
+        List<MeasureDto> result = new ArrayList<>(measures.size());
+        for (MeasureDto m : measures) {
+            result.add(new MeasureDto(m.action(), m.object(), m.degree(),
+                    hasOwner ? ownerOverride : m.owner(),
+                    hasDeadline ? deadlineOverride : m.deadline(),
+                    m.verification(), m.sourceLabel()));
+        }
+        return result;
     }
 
     // ================================================================== 查询

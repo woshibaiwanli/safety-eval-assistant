@@ -6,6 +6,8 @@ import com.sae.audit.api.AuditRecord;
 import com.sae.audit.api.AuditRecorder;
 import com.sae.auth.api.CurrentUser;
 import com.sae.batch.api.JobDto;
+import com.sae.batch.api.JobItemService;
+import com.sae.batch.api.JobRetryResult;
 import com.sae.batch.api.JobService;
 import com.sae.batch.api.JobTypes;
 import com.sae.batch.infra.JobProperties;
@@ -53,14 +55,16 @@ public class JobAppService implements JobService {
     };
 
     private final JobRepository jobs;
+    private final JobItemService jobItems;
     private final JobSignals signals;
     private final JobProperties properties;
     private final ObjectMapper objectMapper;
     private final AuditRecorder audit;
 
-    public JobAppService(JobRepository jobs, JobSignals signals, JobProperties properties, ObjectMapper objectMapper,
-                         AuditRecorder audit) {
+    public JobAppService(JobRepository jobs, JobItemService jobItems, JobSignals signals, JobProperties properties,
+                         ObjectMapper objectMapper, AuditRecorder audit) {
         this.jobs = jobs;
+        this.jobItems = jobItems;
         this.signals = signals;
         this.properties = properties;
         this.objectMapper = objectMapper;
@@ -167,6 +171,81 @@ public class JobAppService implements JobService {
         }
         log.info("已请求取消任务 jobId={} state={} by={}", jobId, latest.state(), actor.username());
         return toDto(latest);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<JobDto> findByIdempotencyKey(String idempotencyKey, CurrentUser actor) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return Optional.empty();
+        }
+        return jobs.findByIdempotencyKey(idempotencyKey.trim())
+                .filter(row -> isAdmin(actor) || row.createdBy() == parseUserId(actor))
+                .map(this::toDto);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countByStateAndCreator(String jobType, String state, long creatorId) {
+        return jobs.count(state, jobType, creatorId);
+    }
+
+    @Override
+    @Transactional
+    public JobRetryResult retryItem(long jobId, long itemId, CurrentUser actor) {
+        JobRow job = requireVisible(jobId, actor);
+        requireRetryableJob(job);
+        com.sae.batch.api.JobItemView item = jobItems.get(jobId, itemId);
+        if (item == null) {
+            throw notFound(jobId);
+        }
+        if (!"FAILED".equals(item.state()) && !"SKIPPED".equals(item.state())) {
+            throw new ApiException(ErrorCode.JOB_2003,
+                    "仅失败或已跳过的行可以重试（当前行状态：" + item.state() + "）");
+        }
+        jobItems.resetRowToPending(itemId);
+        resetJobForRetry(job);
+        log.info("行级重试：jobId={} itemId={} 已重置为 PENDING by={}", jobId, itemId, actor.username());
+        return new JobRetryResult(String.valueOf(jobId), String.valueOf(itemId), 1);
+    }
+
+    @Override
+    @Transactional
+    public JobRetryResult retryFailedRows(long jobId, boolean onlyFailed, CurrentUser actor) {
+        if (!onlyFailed) {
+            throw new ApiException(ErrorCode.SYS_1001, "批量重试仅支持 onlyFailed=true",
+                    List.of(new FieldErrorItem("onlyFailed", onlyFailed, "仅支持 true（只重置失败行）")));
+        }
+        JobRow job = requireVisible(jobId, actor);
+        requireRetryableJob(job);
+        int reset = jobItems.resetRowsToPending(jobId, "FAILED");
+        if (reset == 0) {
+            throw new ApiException(ErrorCode.JOB_2003, "任务没有可重试的失败行");
+        }
+        resetJobForRetry(job);
+        log.info("批量行级重试：jobId={} 重置失败行 {} 个 by={}", jobId, reset, actor.username());
+        return new JobRetryResult(String.valueOf(jobId), null, reset);
+    }
+
+    /** 行级重试前置校验：任务须为 FAILED/PARTIAL 终态，且 attempt < maxAttempts（超限 400 SAE-JOB-2004）。 */
+    private void requireRetryableJob(JobRow job) {
+        if (!"FAILED".equals(job.state()) && !"PARTIAL".equals(job.state())) {
+            throw new ApiException(ErrorCode.JOB_2003,
+                    "任务当前状态不允许行级重试（当前状态：" + job.state() + "，仅失败/部分成功任务可重试）");
+        }
+        if (job.attempt() >= job.maxAttempts()) {
+            throw new ApiException(ErrorCode.JOB_2004,
+                    "任务重试次数已达上限（" + job.maxAttempts() + " 次），无法再次重试");
+        }
+    }
+
+    /** 任务退回 PENDING（worker 重新领取时 attempt 自动 +1 并回到 RUNNING）。 */
+    private void resetJobForRetry(JobRow job) {
+        if (!jobs.resetForRetry(job.id())) {
+            // 并发窗口内状态被其他请求改变：重新读取并以当前状态报冲突
+            JobRow latest = jobs.findById(job.id()).orElseThrow(() -> notFound(job.id()));
+            throw new ApiException(ErrorCode.JOB_2003, "任务当前状态不允许行级重试（当前状态：" + latest.state() + "）");
+        }
     }
 
     private JobRow requireVisible(long jobId, CurrentUser actor) {

@@ -250,6 +250,9 @@ public class JobWorker implements SmartLifecycle {
                     // 约定：handler 检测到取消直接 return；worker 统一写 CANCELLED（保留已产出结果）
                     jobs.finishCancelled(job.id(), job.attempt(), ctx.resultJson());
                     recordCancelAudit(job);
+                } else if (ctx.partialRequested()) {
+                    // 行级任务部分成功（M6 批量整改）：写 PARTIAL，结果摘要保留 succeeded/failed/skipped 明细
+                    jobs.finishPartial(job.id(), job.attempt(), ctx.resultJson());
                 } else {
                     jobs.finishSuccess(job.id(), job.attempt(), ctx.resultJson());
                 }

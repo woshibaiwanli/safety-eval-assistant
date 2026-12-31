@@ -30,7 +30,8 @@ public final class FilePolicies {
     }
 
     /**
-     * 某用途允许的扩展名（小写、不带点）。只允许 STANDARD_DOC → pdf/docx、RULE_IMPORT → xlsx；
+     * 某用途允许的扩展名（小写、不带点）。允许 STANDARD_DOC → pdf/docx、RULE_IMPORT → xlsx、
+     * REMEDIATION_BATCH → xlsx/docx（M6 批量整改，魔数同为 PDF/ZIP 头）；
      * 其余用途（EXPORT/EVIDENCE/OTHER 或未知值/空）一律为空集合，表示不允许上传。
      */
     public static Set<String> allowedExtensions(String kind) {
@@ -39,6 +40,9 @@ public final class FilePolicies {
         }
         if ("RULE_IMPORT".equals(kind)) {
             return Set.of("xlsx");
+        }
+        if ("REMEDIATION_BATCH".equals(kind)) {
+            return Set.of("xlsx", "docx");
         }
         return Set.of();
     }

@@ -82,3 +82,58 @@ export interface RemediationPatchPayload {
   extraMeasures: RemediationMeasure[];
   changeNote?: string;
 }
+
+// ---------- M6 批量整改（F4-2） ----------
+
+/** 批量预览行状态：OK=可处理、ERROR=错误、SKIP=跳过（该问题单已有方案） */
+export type BatchRowStatus = 'OK' | 'ERROR' | 'SKIP';
+
+/** 预览行校验错误（列名 + 原因） */
+export interface BatchPreviewRowError {
+  column: string;
+  reason: string;
+}
+
+/** 批量预览单行：对应 xlsx/docx 的一行数据与校验结果 */
+export interface BatchPreviewRow {
+  rowNo: number;
+  issueId: string | null;
+  supplement: string | null;
+  ownerOverride: string | null;
+  deadlineOverride: string | null;
+  /** 问题单当前状态（ERROR/SKIP 行可能缺失） */
+  issueState: string | null;
+  status: BatchRowStatus | string;
+  errors: BatchPreviewRowError[];
+}
+
+/** 当日 AI 调用预算快照 */
+export interface BatchPreviewBudget {
+  dailyCallLimit: number;
+  usedToday: number;
+  enough: boolean;
+}
+
+/** POST /api/remediations/batch/preview 响应：同步解析 + 逐行校验（不写库不生成） */
+export interface BatchPreviewResponse {
+  fileId: string;
+  /** XLSX | DOCX */
+  format: string;
+  totalRows: number;
+  validRows: number;
+  invalidRows: number;
+  /** 每行一次 AI 调用的预计总量 */
+  estimatedCalls: number;
+  budget: BatchPreviewBudget;
+  rows: BatchPreviewRow[];
+  /** docx 段落识别告警等非阻断提示 */
+  warnings: string[];
+}
+
+/** 批量任务完成后的 result 统计（job.result） */
+export interface BatchJobResult {
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  total: number;
+}

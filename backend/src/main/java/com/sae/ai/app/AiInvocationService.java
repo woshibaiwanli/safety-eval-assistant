@@ -122,6 +122,21 @@ public class AiInvocationService implements AiGateway {
         return provider.mode();
     }
 
+    // ------------------------------------------------------------------ 预算查询（M6 批量整改预检）
+
+    @Override
+    public int dailyCallLimit() {
+        return props.dailyCallLimit();
+    }
+
+    @Override
+    public long usedCallsToday() {
+        synchronized (budgetLock) {
+            rollBudgetDayIfNeeded();
+            return dailyCalls;
+        }
+    }
+
     // ------------------------------------------------------------------ embed
 
     @Override

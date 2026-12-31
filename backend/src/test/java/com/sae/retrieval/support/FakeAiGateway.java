@@ -126,6 +126,17 @@ public class FakeAiGateway implements AiGateway {
     }
 
     @Override
+    public int dailyCallLimit() {
+        // 假网关不设预算护栏：返回 0 表示不限（与真实 Stub 网关的默认口径一致）
+        return 0;
+    }
+
+    @Override
+    public long usedCallsToday() {
+        return 0;
+    }
+
+    @Override
     public EmbedResult embed(EmbedCommand command) {
         long started = System.nanoTime();
         List<String> texts = command.texts();

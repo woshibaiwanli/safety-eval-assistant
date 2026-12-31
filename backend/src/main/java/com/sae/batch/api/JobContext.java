@@ -35,4 +35,10 @@ public interface JobContext {
 
     /** 写入结果摘要的某个字段（任务成功/失败后落 job.result jsonb）。 */
     void putResult(String key, Object value);
+
+    /**
+     * 标记「部分成功」收尾（M6 行级任务）：handler 正常返回后由 worker 写 PARTIAL（而非 SUCCEEDED）。
+     * 已请求取消时取消优先（CANCELLED）；全部失败时建议抛 {@link JobPermanentException} 走 FAILED。
+     */
+    void markPartial();
 }

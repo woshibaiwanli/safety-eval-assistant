@@ -78,13 +78,22 @@ public class TestApi {
         return send(MockMvcRequestBuilders.delete(url), true, null, ifMatch == null ? null : String.valueOf(ifMatch), true);
     }
 
-    /** multipart/form-data 上传（字段名固定 file）；与其它写请求一样带 CSRF。 */
+    /** multipart/form-data 上传（字段名固定 file，另带 kind 查询参数）；与其它写请求一样带 CSRF。 */
     public TestApi multipart(String url, String filename, String contentType, byte[] content) throws Exception {
+        return multipart(url, null, filename, contentType, content);
+    }
+
+    /** multipart/form-data 上传（字段名固定 file，带 kind 查询参数，M6 批量整改 REMEDIATION_BATCH 用）。 */
+    public TestApi multipart(String url, String kind, String filename, String contentType, byte[] content)
+            throws Exception {
         refreshCsrfIfNeeded();
         var builder = MockMvcRequestBuilders.multipart(url)
                 .file(new org.springframework.mock.web.MockMultipartFile("file", filename, contentType, content))
                 .cookie(new Cookie("XSRF-TOKEN", csrfToken))
                 .header("X-XSRF-TOKEN", csrfToken);
+        if (kind != null) {
+            builder.param("kind", kind);
+        }
         if (session != null) {
             builder.session(session);
         }

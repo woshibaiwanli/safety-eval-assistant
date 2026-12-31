@@ -283,6 +283,47 @@ public class JobRepository {
                 .optional();
     }
 
+    /** 收尾：部分成功（行级任务，M6 批量整改；保留结果摘要，无错误码）。返回空表示 attempt 已过期。 */
+    public Optional<JobRow> finishPartial(long jobId, int attempt, String resultJson) {
+        return jdbc.sql("""
+                        UPDATE job
+                           SET state = 'PARTIAL',
+                               result = CAST(:result AS jsonb),
+                               error_code = NULL,
+                               error_message = NULL,
+                               lease_until = NULL,
+                               finished_at = now(),
+                               updated_at = now()
+                         WHERE id = :id AND state = 'RUNNING' AND attempt = :attempt
+                        RETURNING %s
+                        """.formatted(COLUMNS))
+                .param("result", resultJson, Types.VARCHAR)
+                .param("id", jobId)
+                .param("attempt", attempt)
+                .query(ROW_MAPPER)
+                .optional();
+    }
+
+    /**
+     * 行级重试（M6）：把终态任务退回 PENDING 等待 worker 重新领取（领取时 attempt 自动 +1），
+     * 清空上次收尾的错误信息与完成时间。只对 FAILED/PARTIAL 生效。
+     */
+    public boolean resetForRetry(long jobId) {
+        return jdbc.sql("""
+                        UPDATE job
+                           SET state = 'PENDING',
+                               finished_at = NULL,
+                               error_code = NULL,
+                               error_message = NULL,
+                               lease_until = NULL,
+                               heartbeat_at = NULL,
+                               updated_at = now()
+                         WHERE id = :id AND state IN ('FAILED', 'PARTIAL')
+                        """)
+                .param("id", jobId)
+                .update() > 0;
+    }
+
     /** 可重试失败：退回 PENDING 等待下一轮领取（attempt 在下次 claim 时 +1），记录最近一次错误供排查。 */
     public Optional<JobRow> requeue(long jobId, int attempt, String errorCode, String errorMessage) {
         return jdbc.sql("""
