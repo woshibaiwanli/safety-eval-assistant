@@ -76,7 +76,8 @@ class ArchitectureTest {
             .should().dependOnClassesThat().resideInAnyPackage(
                     "com.sae.auth..", "com.sae.project..", "com.sae.audit..", "com.sae.file..",
                     "com.sae.kb..", "com.sae.rule..", "com.sae.batch..", "com.sae.demo..",
-                    "com.sae.ai..", "com.sae.retrieval..", "com.sae.interpret..")
+                    "com.sae.ai..", "com.sae.retrieval..", "com.sae.interpret..",
+                    "com.sae.issue..", "com.sae.ledger..", "com.sae.remediation..")
             .allowEmptyShould(true);
 
     @ArchTest
@@ -165,6 +166,38 @@ class ArchitectureTest {
             .resideInAnyPackage(allowedFor("interpret", "com.sae.auth.api..", "com.sae.audit.api..",
                     "com.sae.ai.api..", "com.sae.kb.api..", "com.sae.rule.api..",
                     "com.sae.project.api.."))
+            .allowEmptyShould(true);
+
+    /**
+     * issue（M5 问题单）：经 ai.api 抽取、经 rule.api 匹配与计分、经 kb.api 查条款、
+     * 经 project.api 校验归属、经 file.api 存文件、经 audit.api 同事务审计、经 auth.api 取当前用户。
+     */
+    @ArchTest
+    static final ArchRule issueModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.issue..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("issue", "com.sae.auth.api..", "com.sae.project.api..",
+                    "com.sae.kb.api..", "com.sae.rule.api..", "com.sae.ai.api..",
+                    "com.sae.audit.api..", "com.sae.file.api.."))
+            .allowEmptyShould(true);
+
+    /** ledger（M5 复核台账）：只读 issue.api 快照与 project.api，统计/导出不跨过台账读问题单明细。 */
+    @ArchTest
+    static final ArchRule ledgerModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.ledger..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("ledger", "com.sae.auth.api..", "com.sae.project.api..",
+                    "com.sae.issue.api..", "com.sae.audit.api.."))
+            .allowEmptyShould(true);
+
+    /** remediation（M5 整改方案）：经 ai.api 生成、经 issue.api 读问题单、经 rule.api 读规则、经 project.api 校验归属。 */
+    @ArchTest
+    static final ArchRule remediationModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.remediation..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("remediation", "com.sae.auth.api..", "com.sae.project.api..",
+                    "com.sae.issue.api..", "com.sae.ai.api..", "com.sae.rule.api..",
+                    "com.sae.audit.api.."))
             .allowEmptyShould(true);
 
     /** 保留：确保 domain 不依赖事务注解所在包之外的东西（上面 domainIsFrameworkFree 已覆盖）。 */

@@ -62,4 +62,25 @@ public final class AuditActions {
     // 异步任务与演示数据
     public static final String JOB_CANCELLED = "JOB_CANCELLED";
     public static final String DEMO_DATA_IMPORTED = "DEMO_DATA_IMPORTED";
+
+    // 问题单（M5）
+    public static final String ISSUE_CREATED = "ISSUE_CREATED";
+    public static final String ISSUE_EXTRACTED = "ISSUE_EXTRACTED";
+    public static final String ISSUE_SUPPLEMENTED = "ISSUE_SUPPLEMENTED";
+    public static final String ISSUE_UPDATED = "ISSUE_UPDATED";
+    public static final String ISSUE_SCORE_MANUAL = "ISSUE_SCORE_MANUAL";
+    public static final String ISSUE_SUBMITTED_REVIEW = "ISSUE_SUBMITTED_REVIEW";
+    public static final String ISSUE_CONFIRMED = "ISSUE_CONFIRMED";
+    public static final String ISSUE_REJECTED = "ISSUE_REJECTED";
+    public static final String ISSUE_VOIDED = "ISSUE_VOIDED";
+    public static final String ISSUE_COPIED = "ISSUE_COPIED";
+    public static final String ISSUE_EVIDENCE_ADDED = "ISSUE_EVIDENCE_ADDED";
+
+    // 整改方案（M5）
+    public static final String REMEDIATION_GENERATED = "REMEDIATION_GENERATED";
+    public static final String REMEDIATION_UPDATED = "REMEDIATION_UPDATED";
+    public static final String REMEDIATION_EXPORTED = "REMEDIATION_EXPORTED";
+
+    // 复核台账（M5）
+    public static final String LEDGER_EXPORTED = "LEDGER_EXPORTED";
 }

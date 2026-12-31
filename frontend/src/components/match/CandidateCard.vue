@@ -29,6 +29,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'feedback', item: SearchItem): void;
   (e: 'interpret', item: SearchItem): void;
+  /** M5 开放：把该条款作为依据带入问题单（F3） */
+  (e: 'bring-to-issue', item: SearchItem): void;
 }>();
 
 /** 原文最多展示 220 字，超出折叠 */
@@ -270,19 +272,12 @@ function handleInterpret(): void {
       >
         已反馈·待处理
       </el-tag>
-      <el-tooltip
-        content="M5 里程碑开放：将条款作为依据带入问题单（F3）"
-        placement="top"
+      <el-button
+        size="small"
+        @click="emit('bring-to-issue', item)"
       >
-        <span class="candidate-card__disabled-wrap">
-          <el-button
-            size="small"
-            disabled
-          >
-            带入 F3（M5 开放）
-          </el-button>
-        </span>
-      </el-tooltip>
+        带入问题单
+      </el-button>
       <el-tooltip
         content="生成该条款的结构化解读（F2）"
         placement="top"

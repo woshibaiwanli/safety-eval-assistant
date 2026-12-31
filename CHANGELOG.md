@@ -4,6 +4,35 @@
 
 ## [Unreleased]
 
+## [0.4.0-m4] - 2026-12-31
+
+### 新增
+
+- **F2 条款解读（MVP+）**：迁移 `V11__interpret_note.sql`；ai 扩展（`F2InterpretCommand/F2InterpretResult`、`AiGateway.interpretF2`、`StubF2Policy` 确定性结构化 JSON、OpenAI 兼容适配 + Schema 校验与 1 次修复重试、`f2-interpret@v1` 提示词、purpose=`F2_INTERPRET` 调用留痕）；`interpret` 模块（`POST /api/ai/clause-interpret` 七区块结构化输出、`QuoteChecker` 引用子串校验（违规丢弃→全部违规 `NOT_GENERATED`）、通用版/未核验/已废止告警、解读笔记 `POST/GET /api/interpret/notes` 与审计）；`kb` 端口 `clauseForInterpret`；错误码 `SAE-INT-1001/2001`；前端 `/interpret` 条款解读页（检索候选点选、七区块渲染、来源徽标、笔记）与检索页「解读」入口。
+- 测试：后端新增 `AiStubF2PolicyTest`(6)、`QuoteCheckerTest`(5)、`AiProviderAdapterTest` +4、`InterpretIT`(6)、`InterpretDegradeIT`(1)，合计 375 全绿；前端 +15 用例（146）。`docs/05` 补 `SAE-INT-*`；OpenAPI 快照更新。
+
+## [0.5.0-m5] - 2026-12-31
+
+### 新增
+
+- **迁移 `V12`–`V15`**：`issue`（7 态 CHECK、slots/followups/rule_snapshot/points/pending_evidence JSONB、乐观锁 version）、`issue_ledger`（`issue_id` 唯一兜底幂等）、`remediation`（LIVE/DRAFT_REFERENCE、issue_snapshot、corrective/preventive/extra_measures、exported_at/version）+ `remediation_version`（历史版本）、`idempotency_record`（24h 重放）。
+- **问题单 F3（`com.sae.issue`，`/api/issues` 13 端点）**：创建 → `F3_EXTRACT` 六要素抽取（每槽带来源标签 `USER_INPUT/FOLLOW_UP/ENTERPRISE_PROFILE`；STUB 策略“宁缺勿编”：数量/日期/设备/场站/岗位/风险词表与正则，模糊词转追问，绝不编造）→ 追问表单（`supplement` 单接口一次/部分提交并自动重算）→ 规范文本（`NormalizedComposer` 确定性组装 + 【待补充】占位，不调 LLM）→ 挂用已发布条款/规则（`GET /api/rules?clauseId=` 新增过滤）→ **确定性规则引擎**（`rule.domain.RuleCalculator` + `rule.app.RuleEnginePortImpl`：FIXED 截断/RANGE 区间人工选择/STEP 整档；按黄金集裁决：数量 0 → CALCULATED 0 分、STEP 整档计分、RANGE 不受单条上限截断）→ 人工复核门禁（`submit-review` 校验关键事实+依据+扣分）→ `confirm`（Idempotency-Key 24h 重放、事务内 `ON CONFLICT DO NOTHING`、证据可后补 `PENDING_EVIDENCE` + 待补清单）→ 驳回/作废（台账行更新、统计“已作废 N 条（不计分）”）/复制（变化字段清空、扣分待重算）/后补证据/时间轴（审计聚合）。`issue.app.IssueReadPortImpl` 实现 `IssueReadPort` 供整改模块解耦。
+- **复核台账（`com.sae.ledger`，`/api/ledger` 3 端点）**：列表（默认不含作废、`includeVoided` 切换）/统计（确认数/扣分合计（不含作废）/含作废合计/待人工核定/证据待补计数/按类型·等级·条款分组）/导出 xlsx（≤`sae.ledger.export-max-rows`=1000 行同步流，RFC 5987 文件名，`X-Export-Rows/Scope/Generated-At`，`CellSanitizer` 公式注入防护，作废行灰底标注“已作废（不计分）”，审计 `LEDGER_EXPORTED`）。
+- **F4-1 单条整改（`com.sae.remediation`，`/api/remediations` 5 端点）**：基于已确认问题（LIVE）或草稿（DRAFT_REFERENCE 只读参考、不回写台账）生成纠正/预防（+SEVERE 附加）措施（动作/对象/程度/责任/时限/验证/来源标签；无档案 owner=【待确认责任部门】，时限按等级 24h/3 天/7 天）；`PATCH` 编辑产生新版本并保留历史（`REM_2004` 乐观锁冲突）；导出 docx（POI XWPF，含“草稿参考，未入台账/证据待补/演示数据”标识，RFC 5987 文件名，作废 409 `REM_2003`）；AI 失败透传 `SAE-AI-4001..4005`。
+- **评测**：`IssueEvalIT` 黄金集 deduction 30 条（CALCULATED 13/13 一致率 100%、区间 6 条只给 min–max、阻断 11 条）+ noFabrication 10 条（黑名单零命中、占位符齐全）；报告 `docs/eval/reports/20261231-1245-m5-deduction.md`（含合成演示库口径声明）。
+- **前端**：`/issues` 问题单工作台（新建预填示例句、状态筛选、待补充分组）、`/issues/:id` 详情（要素卡+来源徽标、追问表单部分提交、规范文本占位符高亮、依据与扣分区含区间人工选择、复核操作区（幂等键自动生成）、证据与待补清单、时间轴）、`/ledger` 复核台账（统计卡/筛选/含作废切换/xlsx 导出）、`/remediations/:id` 整改方案（措施行内编辑、版本历史、docx 导出）；检索页候选卡「带入问题单」入口。
+- **通用**：`common.infra.IdempotencyRepository`（`idempotency_record` 24h 重放、`SYS_2002` 冲突、每小时过期清理）；错误码 `ISSUE_1001/2001/2002/2003/4001`、`REM_1001/2001/2002/2003/2004/4001`、`LEDGER_1001/1002`、`SYS_2002`；审计 15 个新动作；字典补 `issueTypes/severities/pointsStates/evidenceStatuses/slotSources/followupInputTypes`；ArchUnit 20 条（issue/ledger/remediation 白名单）。
+- 测试：后端 **427 全绿**（新增 `RuleCalculatorTest` 9、`NormalizedComposerTest` 5、`IssueStateMachineTest` 2、`IssueIT` 6、`IssueEvalIT` 2、`LedgerIT` 6、`LedgerExportLimitIT` 1、`CellSanitizerTest` 3、`RemediationIT` 11、`RemediationDegradeIT` 1、`RemediationDocxWriterTest` 3）；前端 **194 用例全绿**（新增 issue/ledger/remediation 4 个 spec）。文档：`docs/10-M5验收记录.md` 新增；README/`docs/00`/OpenAPI 快照更新。
+
+### 裁决（与规划文字的偏差）
+
+1. 数量为 0 → `CALCULATED` 0 分（黄金集 d-008/d-015 期望 exact=0）；负数/缺失 → `PENDING_SUPPLEMENT`。
+2. STEP 规则按“数量落入档 → 该档分值”整档计分（黄金集 `R-STEP-001` 口径），非“单价×档内次数”。
+3. RANGE 区间分不受单条上限截断（黄金集 d-010~012）。
+4. 规范文本由已确认事实确定性组装（不调 LLM）——`F3_NORMALIZE/F3_FOLLOWUP` purpose 预留未用；每句可回溯来源更防编造。
+5. 台账导出为同步流（上限 1000 行，超限 400 提示缩小范围）；规划中“>500 行走 job”推迟到 M6 后评估。
+6. 整改 docx 写出器位于 `remediation.app`（domain 禁依赖 POI）；“演示数据”标识由只读 SQL 联查 `is_custom_unverified`。
+
 ## [0.3.0-m3] - 2026-12-31
 
 ### 新增

@@ -256,6 +256,17 @@ function goInterpret(item: SearchItem): void {
   void router.push({ path: '/interpret', query: { clauseId: item.clauseId } });
 }
 
+// ---------- 带入问题单（F3，M5）：携带条款与项目跳转问题单工作台 ----------
+function bringToIssue(item: SearchItem): void {
+  void router.push({
+    path: '/issues',
+    query: {
+      clauseId: item.clauseId,
+      ...(projectId.value ? { projectId: projectId.value } : {}),
+    },
+  });
+}
+
 // ---------- 项目下拉与最近检索 ----------
 const recentSearches = ref<RecentSearch[]>([]);
 
@@ -541,6 +552,7 @@ onBeforeUnmount(() => {
             :feedback-done="feedbackDone[item.clauseId] === true"
             @feedback="openFeedback"
             @interpret="goInterpret"
+            @bring-to-issue="bringToIssue"
           />
         </template>
 

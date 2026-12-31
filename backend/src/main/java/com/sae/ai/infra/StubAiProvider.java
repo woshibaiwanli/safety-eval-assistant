@@ -8,6 +8,13 @@ import com.sae.ai.api.F2InterpretCommand;
 import com.sae.ai.api.F2InterpretResult;
 import com.sae.ai.app.AiProvider;
 import com.sae.ai.app.StubF2Policy;
+import com.sae.ai.api.F3ExtractCommand;
+import com.sae.ai.api.F3ExtractResult;
+import com.sae.ai.api.F4RemediateCommand;
+import com.sae.ai.api.F4RemediateResult;
+import com.sae.ai.app.AiProvider;
+import com.sae.ai.app.StubF3ExtractPolicy;
+import com.sae.ai.app.StubF4RemediatePolicy;
 import com.sae.ai.app.StubRerankPolicy;
 import com.sae.ai.domain.StubEmbedding;
 import com.sae.ai.domain.TokenEstimator;
@@ -18,7 +25,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * STUB 模式 Provider（默认）：embedding 用字符 n-gram 特征哈希的确定性 1024 维单位向量，
- * chat 重排用 {@link StubRerankPolicy} 的确定性策略；不访问外网、无随机。
+ * chat 重排用 {@link StubRerankPolicy}、F3 抽取用 {@link StubF3ExtractPolicy}、
+ * F4 整改用 {@link StubF4RemediatePolicy} 的确定性策略；不访问外网、无随机。
  */
 @Component
 @ConditionalOnProperty(name = "sae.ai.mode", havingValue = "STUB", matchIfMissing = true)
@@ -29,6 +37,8 @@ public class StubAiProvider implements AiProvider {
 
     private final StubEmbedding embedding;
     private final StubRerankPolicy rerankPolicy = new StubRerankPolicy();
+    private final StubF3ExtractPolicy f3Policy = new StubF3ExtractPolicy();
+    private final StubF4RemediatePolicy f4Policy = new StubF4RemediatePolicy();
     private final int dim;
 
     public StubAiProvider(AiProperties properties) {
@@ -90,5 +100,27 @@ public class StubAiProvider implements AiProvider {
 
     private static int estimateTokens(String text) {
         return text == null ? 0 : TokenEstimator.estimate(text);
+    }
+
+    @Override
+    public F3ExtractResult extractF3(F3ExtractCommand command) {
+        long startNanos = System.nanoTime();
+        F3ExtractResult base = f3Policy.extract(command);
+        long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
+        return new F3ExtractResult(base.succeeded(), base.aiCallId(), base.promptKey(), base.promptVersion(),
+                base.modelId(), base.slots(), base.followups(), base.placeholders(), base.confidence(),
+                base.warnings(), base.degradeReason(), base.promptTokens(), base.completionTokens(),
+                durationMs, base.cacheHit());
+    }
+
+    @Override
+    public F4RemediateResult remediateF4(F4RemediateCommand command) {
+        long startNanos = System.nanoTime();
+        F4RemediateResult base = f4Policy.remediate(command);
+        long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
+        return new F4RemediateResult(base.succeeded(), base.aiCallId(), base.promptKey(), base.promptVersion(),
+                base.modelId(), base.corrective(), base.preventive(), base.extraMeasures(), base.confidence(),
+                base.warnings(), base.degradeReason(), base.promptTokens(), base.completionTokens(),
+                durationMs, base.cacheHit());
     }
 }

@@ -64,10 +64,11 @@ public class RuleController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String state,
             @RequestParam(required = false) String level,
+            @RequestParam(required = false) Long clauseId,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize) {
         CurrentUser actor = currentUserProvider.requireCurrent();
-        return ruleAppService.list(keyword, state, level, page, pageSize, actor);
+        return ruleAppService.list(keyword, state, level, clauseId, page, pageSize, actor);
     }
 
     @PostMapping

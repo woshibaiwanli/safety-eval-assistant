@@ -4,7 +4,7 @@
 
 > **项目定位**：Java 全栈方向学生的单人练手项目；不会投入真实业务使用，演示数据自拟，但按“可上线”的工程标准规划、实现与验收。
 >
-> **当前状态**：规划 v1.0 已确认；**M0（工程基座，`v0.0.1-m0`）、M1（工程底座、认证与项目档案，`v0.1.0-m1`）、M2（知识库、标准解析与规则库，`v0.2.0-m2`）与 M3（检索、F1 问题匹配与评测，`v0.3.0-m3`）已完成**（2026-12-31）。现在可以本地启动并登录：维护项目与企业档案；一键导入合成演示数据；上传/解析/校对/发布标准并维护评分规则；用自然语言提问检索已发布标准（混合检索 + 证据阈值拒答 + 可回链原文/页码/条款），并在「标准匹配」「检索测试」页查看候选、依据、降级与反馈。问题单与扣分（M5 起）尚未开始。
+> **当前状态**：规划 v1.0 已确认；**M0（工程基座，`v0.0.1-m0`）、M1（工程底座、认证与项目档案，`v0.1.0-m1`）、M2（知识库、标准解析与规则库，`v0.2.0-m2`）、M3（检索、F1 问题匹配与评测，`v0.3.0-m3`）、M4（F2 条款解读，`v0.4.0-m4`）与 M5（问题规范化/规则扣分/复核台账 + F4 单条整改，`v0.5.0-m5`）已完成**（2026-12-31）。**MVP 功能已全部落地**：从“口语提问 → 标准依据 → 条款解读 → 问题单追问补齐 → 规则扣分 → 人工确认入台账 → 单条整改方案导出”的完整闭环均可演示；剩余 M6（批量整改）与 M7（部署与验收发布 v1.0.0）。
 
 ## 先看什么
 
@@ -41,8 +41,8 @@
 | M1 工程底座、认证与项目档案 | `v0.1.0-m1` | 已完成（2026-12-30） |
 | M2 知识库、标准解析与规则库 | `v0.2.0-m2` | **已完成（2026-12-30）** |
 | M3 检索、F1 匹配与评测 | `v0.3.0-m3` | **已完成（2026-12-31）** |
-| M4 F2 条款解读（MVP+） | `v0.4.0-m4` | 未开始（下一步） |
-| M5 规范化/扣分/复核台账 + F4 单条（MVP 完成） | `v0.5.0-m5` | 未开始 |
+| M4 F2 条款解读（MVP+） | `v0.4.0-m4` | **已完成（2026-12-31）** |
+| M5 规范化/扣分/复核台账 + F4 单条（MVP 完成） | `v0.5.0-m5` | **已完成（2026-12-31）** |
 | M6 F4 批量整改与异步任务 | `v0.6.0-m6` | 未开始 |
 | M7 质量加固、部署与验收发布 | `v1.0.0` | 未开始 |
 
@@ -75,6 +75,19 @@
 - 批量任务底座（`batch`）：`job` 表 + 有界线程池、`FOR UPDATE SKIP LOCKED` 领取、租约 60s / 心跳 15s / 重试 ≤3、协作式取消、启动与定时回收、`JobHandler` SPI；`GET /api/jobs`、`GET /api/jobs/{id}`、`POST /api/jobs/{id}/cancel`。
 - 演示数据（`demo`）：`POST /api/admin/demo/import` 一键幂等导入合成标准《陆上风电评估演示标准（合成）》（`SYN-LXFD-2026`，6 章 44 条 + 44 切片 + 合成锚点）、3 条已发布规则（`R-FIRE-001`、`R-FIRE-002`、`R-STEP-001`）、企业档案 `示范陆上风电场（合成）` 与项目 `SYN-WIND-001`。
 - 前端：`/kb`（文档列表、新建题录、导入演示数据、未官方核验标签）、`/kb/:docId`（题录详情/编辑、版本列表、新建版本）、`/kb/versions/:id/review`（上传解析+任务轮询、条款校对/拆分/合并/批量标签、发布校验定位、发布、停用/替代、重建切片）、`/rules`（规则列表/表单/发布/停用/新建版本、Excel 导入对话框、仅 ADMIN）。
+
+**M4 已实现的能力**（F2 条款解读，MVP+；细节见 CHANGELOG）：
+
+- `POST /api/ai/clause-interpret`：单条条款 + 可选项目档案 → 七区块结构化解读（原文与适用范围/要求点带原文·推演标签/核查清单 资料·现场·人员/高频问题带规则库·AI 推演来源标签/责任建议/关联评分规则/待补充信息）；`QuoteChecker` 保证引用为条款原文子串（违规丢弃，全部违规 → `NOT_GENERATED`）；无档案 → 通用版提示；**不生成分值**；提示词 `f2-interpret@v1`；补充说明注入扫描。
+- 解读笔记（≤5000 字、审计留痕）；`/interpret` 页面（检索候选点选、项目下拉、七区块渲染、来源徽标、通用版/降级横幅）；检索页候选卡「解读」入口；`V11 interpret_note`；错误码 `SAE-INT-*`。
+
+**M5 已实现的能力**（MVP 完成；细节见 CHANGELOG，验收映射见 [`docs/10-M5验收记录.md`](docs/10-M5验收记录.md)）：
+
+- **问题单 F3**（`/api/issues` 13 端点）：口语输入 → `F3_EXTRACT` 抽取六要素槽（每个槽带来源标签 `USER_INPUT/FOLLOW_UP/ENTERPRISE_PROFILE`，STUB 用词表/正则“宁缺勿编”，模糊词转追问绝不编造日期/编号/分值）→ **一张待填追问表单**（一次可部分提交、`supplement` 单接口自动重算规范文本与扣分、可存待补充草稿）→ 规范文本（`NormalizedComposer` 确定性组装，缺失槽【待补充：X】占位，不调 LLM）→ 挂用已发布条款/规则 → **确定性规则引擎**（FIXED 截断/RANGE 区间人工选择/STEP 整档；`R-FIRE-001` 2 具 → 2 分，计算式可追溯）→ 人工复核门禁（submit-review 校验关键事实+依据+扣分）→ **确认入台账**（幂等键重放、事务内 `ON CONFLICT DO NOTHING`、证据可后补 → `PENDING_EVIDENCE`+待补清单）→ 驳回/作废（不计分但统计显式显示）/复制（变化字段清空、扣分待重算）/后补证据/时间轴（审计聚合）。
+- **复核台账**（`/api/ledger`）：列表/统计（确认数/扣分合计/作废 N 条不计分/待人工核定/证据待补计数/按类型·等级·条款分组）/导出 xlsx（≤1000 行同步流、RFC 5987 文件名、**公式注入防护**、作废行灰底标注）。
+- **F4-1 单条整改**（`/api/remediations`）：基于已确认问题（或带“草稿参考，未入台账”标识的草稿）生成纠正/预防（+严重问题附加）措施（动作/对象/程度/责任/时限/验证，无档案显示【待确认责任部门】，时限按等级 24h/3 天/7 天）；编辑产生新版本并保留历史；导出 docx（POI XWPF，带草稿参考/证据待补/演示数据标识，RFC 5987 文件名）；作废问题不参与导出。
+- **评测**：`IssueEvalIT` 跑黄金集 deduction 30 条（CALCULATED 13/13 与期望一致率 100%、区间 6 条只给 min/max、阻断 11 条）+ noFabrication 10 条（占位符齐全、黑名单零命中），报告 `docs/eval/reports/20261231-1245-m5-deduction.md`；幂等表 `idempotency_record`（`V15`）支撑确认/作废/复制 24h 重放。
+- **前端**：`/issues` 问题单工作台（新建/筛选/待补充分组）、`/issues/:id` 详情（要素卡+来源徽标、追问表单、规范文本、依据与扣分区含区间人工选择、复核操作区、时间轴）、`/ledger` 复核台账（统计卡/筛选/导出）、`/remediations/:id` 整改方案（措施行内编辑/版本历史/docx 导出）；检索页「带入问题单」入口。
 
 ## 当前目录结构
 
@@ -155,6 +168,7 @@ cd frontend && npm ci && npm run dev      # 打开 http://localhost:5173
 > 接口文档（本地）：<http://localhost:8080/swagger-ui.html>（生产不暴露，M7 由 Nginx 不反代）。
 > M2 新增页面：`/kb`（知识库）、`/kb/:docId`（题录详情与版本）、`/kb/versions/:versionId/review`（条款校对与发布）、`/rules`（规则库，仅 ADMIN；评估员访问跳 `/403`）。
 > M3 新增页面：`/match`（标准匹配，所有登录角色）、`/kb/retrieval-test`（检索测试台，仅 ADMIN；评估员访问跳 `/403`）。
+> M4/M5 新增页面：`/interpret`（条款解读）、`/issues`（问题单工作台）、`/issues/:id`（问题单详情）、`/ledger`（复核台账）、`/remediations/:id`（整改方案）；检索页候选卡新增「解读」「带入问题单」入口。
 
 ## 测试与校验
 
@@ -170,6 +184,7 @@ cd frontend && npm run lint && npm run typecheck && npm run test:unit && npm run
 cd backend && ./mvnw -B -Dtest=OpenApiSnapshotTest -Dopenapi.write=true test
 ```
 
+2026-12-31 本地结果（M5，MVP 完成）：后端 **427 个测试全绿**（Surefire 254 + Failsafe 173，含 `RuleCalculatorTest` 9、`NormalizedComposerTest` 5、`IssueStateMachineTest` 2、`IssueIT` 6、`IssueEvalIT` 2（黄金集 deduction 30 + noFabrication 10）、`LedgerIT` 6、`LedgerExportLimitIT` 1、`CellSanitizerTest` 3、`RemediationIT` 11、`RemediationDegradeIT` 1、`RemediationDocxWriterTest` 3；ArchUnit 20 条）；前端 **194 个单测全绿**（18 个测试文件），lint/typecheck/build 通过；打包 jar + 本地库真实进程冒烟 **43 项**全过（创建问题单 → 抽取不编造 → 部分追问补齐自动重算 → 挂条款/规则 → `R-FIRE-001` 2 具=2 分计算式可追溯 → 提交复核 → 确认入台账 + 幂等重放 → 台账统计 → 整改生成/docx 导出/编辑 v2 → 复制清空 → 作废后合计扣除 → 时间轴 → 越权 404）；`IssueEvalIT` 黄金集扣分子集一致率 100%。
 2026-12-31 本地结果（M3）：后端 **352 个测试全绿**（Surefire 单元/架构/OpenAPI 快照 213 + Failsafe 集成测试 139，全部集成测试跑在 Testcontainers 的真实 PostgreSQL 16 + pgvector 上；新增 `AiStubPolicyTest` 17、`AiProviderAdapterTest` 19（JDK HttpServer 假 OpenAI 兼容服务，覆盖超时/限流/输出非法/修复重试/缺配置）、`AiCallLogIT` 8、`QueryNormalizerTest` 10、`RrfFusionTest` 6、`EvidenceJudgeTest` 10、`SearchRequestParserTest` 7、`RuleSummaryFormatterTest` 4、`RetrievalIT` 10、`RetrievalIndexIT` 3、`RetrievalDegradeIT` 2、`RetrievalFeedbackIT` 3、`RetrievalEvalIT` 1（黄金集 105 条）、`EvalMetricsTest` 18、`GoldenSetTest` 15；ArchUnit 16 条）；前端 **121 个单测全绿**（12 个测试文件，含 `utils/retrieval.spec.ts` 22、`api/retrieval.spec.ts` 10），lint/typecheck/build 通过；另用打包 jar + 本地库做过 **50 步** 真实进程冒烟（演示导入 → `KB_INDEX` 重建 → `/status` → 灭火器问题命中 `SYN-LXFD-04-001` 且引文/锚点/规则回链完整 → 精确条款号查询 → 库外拒答与 `aiCallId` 留痕 → 入参校验/过滤 → 注入样本 `INJECTION_SUSPECTED` 且无分值字段 → `/test` rawScores → 反馈 → AI 调用记录 → 评估员权限 403）。黄金集 STUB 管线版指标见 `docs/eval/reports/20261231-1015-stub-chat-v0.md`（六项全达标）。
 2026-12-30 本地结果（M2）：后端 217 个测试全绿、前端 89 个单测全绿、70 步真实进程冒烟通过（详见 `docs/08-M2验收记录.md`）。
 

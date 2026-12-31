@@ -75,6 +75,20 @@ public class MetaController {
                 "MARK_MANUAL_REVIEW", "转人工核定", "RETRY", "重试"));
         result.put("timeLimits", items(
                 "7_WORKDAYS", "一般：7 个工作日", "3_WORKDAYS", "较重：3 个工作日", "24_HOURS", "严重：24 小时"));
+        // M5：问题单/台账/整改字典（issueStates 已在上方下发；这里补齐 M5 新增枚举）
+        result.put("issueTypes", items(
+                "COMPLIANCE", "合规符合性", "MANAGEMENT", "安全管理", "SITE", "现场实体"));
+        result.put("severities", items(
+                "GENERAL", "一般", "IMPORTANT", "较重", "SEVERE", "严重"));
+        result.put("pointsStates", items(
+                "CALCULATED", "已计算", "PENDING_MANUAL", "待人工核定",
+                "PENDING_SUPPLEMENT", "待补充数量", "MANUAL_ADJUSTED", "人工调整"));
+        result.put("evidenceStatuses", items(
+                "PENDING_EVIDENCE", "证据待补", "COMPLETE", "证据齐全"));
+        result.put("slotSources", items(
+                "USER_INPUT", "用户填写", "FOLLOW_UP", "追问回答", "ENTERPRISE_PROFILE", "企业档案"));
+        result.put("followupInputTypes", items(
+                "DATE", "日期选择", "TEXT", "文本输入", "NUMBER", "数字输入", "SELECT", "下拉选择"));
         return result;
     }
 

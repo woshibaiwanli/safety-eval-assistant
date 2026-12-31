@@ -9,6 +9,8 @@ export interface RuleListQuery {
   keyword?: string;
   state?: RuleState;
   level?: RuleLevel;
+  /** M5 问题单挂用规则：按条款过滤已发布现行规则 */
+  clauseId?: string;
 }
 
 export function listRules(query: RuleListQuery): Promise<PageResult<ScoringRule>> {
@@ -24,6 +26,9 @@ export function listRules(query: RuleListQuery): Promise<PageResult<ScoringRule>
   }
   if (query.level) {
     params.level = query.level;
+  }
+  if (query.clauseId) {
+    params.clauseId = query.clauseId;
   }
   return request<PageResult<ScoringRule>>({ url: '/api/rules', method: 'GET', params });
 }

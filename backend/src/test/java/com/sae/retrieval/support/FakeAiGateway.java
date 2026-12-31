@@ -255,6 +255,34 @@ public class FakeAiGateway implements AiGateway {
                 truncate(reason == null ? "" : reason, 500));
     }
 
+    // ------------------------------------------------------------------ F3/F4（M5 契约；retrieval 测试不触达，按契约降级口径实现）
+
+    @Override
+    public com.sae.ai.api.F3ExtractResult extractF3(com.sae.ai.api.F3ExtractCommand command) {
+        long started = System.nanoTime();
+        long durationMs = elapsedMs(started);
+        String aiCallId = insertCallLog(AiPurpose.F3_EXTRACT.name(), null, CHAT_MODEL,
+                "f3-extract", "f3-extract@v1", "FAILED",
+                truncate(command == null || command.inputText() == null ? "" : command.inputText(), 2000),
+                null, 0, durationMs, null, null, "SAE-AI-4003", "测试假实现不支持 F3 抽取（AI_OUTPUT_INVALID）");
+        return new com.sae.ai.api.F3ExtractResult(false, aiCallId, "f3-extract", "f3-extract@v1", CHAT_MODEL,
+                List.of(), List.of(), List.of(), "LOW", List.of(), AiDegradeReason.AI_OUTPUT_INVALID,
+                0, 0, durationMs, false);
+    }
+
+    @Override
+    public com.sae.ai.api.F4RemediateResult remediateF4(com.sae.ai.api.F4RemediateCommand command) {
+        long started = System.nanoTime();
+        long durationMs = elapsedMs(started);
+        String aiCallId = insertCallLog(AiPurpose.F4_SINGLE.name(), null, CHAT_MODEL,
+                "f4-remediate", "f4-remediate@v1", "FAILED",
+                truncate(command == null || command.defect() == null ? "" : command.defect(), 2000),
+                null, 0, durationMs, null, null, "SAE-AI-4003", "测试假实现不支持 F4 生成（AI_OUTPUT_INVALID）");
+        return new com.sae.ai.api.F4RemediateResult(false, aiCallId, "f4-remediate", "f4-remediate@v1", CHAT_MODEL,
+                List.of(), List.of(), List.of(), "LOW", List.of(), AiDegradeReason.AI_OUTPUT_INVALID,
+                0, 0, durationMs, false);
+    }
+
     // ------------------------------------------------------------------ 特征哈希向量（与 StubEmbedding 同结构）
 
     static float[] hashEmbedding(String text) {
