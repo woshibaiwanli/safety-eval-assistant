@@ -28,7 +28,7 @@ withDefaults(defineProps<{ title: string; subtitle?: string }>(), { subtitle: ''
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .page-header__main {
@@ -37,14 +37,16 @@ withDefaults(defineProps<{ title: string; subtitle?: string }>(), { subtitle: ''
 
 .page-header__title {
   margin: 0;
-  font-size: 20px;
-  line-height: 28px;
-  font-weight: 600;
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--sa-text-primary);
 }
 
 .page-header__subtitle {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
+  max-width: 880px;
   font-size: 13px;
   line-height: 20px;
   color: var(--sa-text-secondary);
@@ -55,5 +57,6 @@ withDefaults(defineProps<{ title: string; subtitle?: string }>(), { subtitle: ''
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  padding-top: 2px;
 }
 </style>

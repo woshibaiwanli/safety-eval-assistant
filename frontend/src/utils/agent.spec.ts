@@ -7,13 +7,17 @@ import {
   TERMINAL_RUN_STATES,
   TOOL_LABELS,
   agentErrorHint,
+  formatCount,
+  formatDateWithWeekday,
   formatParamType,
+  formatPoints,
   formatRunState,
   formatStepAction,
   formatToolArguments,
   formatToolDisplayName,
   formatToolName,
   formatToolResult,
+  greetingByHour,
   isActiveRunState,
   isFailedRunState,
   isTerminalState,
@@ -175,5 +179,46 @@ describe('agent 输入校验与示例', () => {
     for (const question of AGENT_EXAMPLE_QUESTIONS) {
       expect(validateAgentMessage(question)).toBeNull();
     }
+  });
+});
+
+describe('agent 工作台首页格式化', () => {
+  it('formatCount：千分位整数，空值/非法值显示 —', () => {
+    expect(formatCount(0)).toBe('0');
+    expect(formatCount(44)).toBe('44');
+    expect(formatCount(1234)).toBe('1,234');
+    expect(formatCount(1234567)).toBe('1,234,567');
+    expect(formatCount(12.6)).toBe('13');
+    expect(formatCount(null)).toBe('—');
+    expect(formatCount(undefined)).toBe('—');
+    expect(formatCount(Number.NaN)).toBe('—');
+  });
+
+  it('formatPoints：保留 0–2 位小数并去掉末尾 0', () => {
+    expect(formatPoints(0)).toBe('0');
+    expect(formatPoints(12)).toBe('12');
+    expect(formatPoints(12.5)).toBe('12.5');
+    expect(formatPoints(12.345)).toBe('12.35');
+    expect(formatPoints(12.300000000000001)).toBe('12.3');
+    expect(formatPoints(1234.5)).toBe('1,234.5');
+    expect(formatPoints(null)).toBe('—');
+    expect(formatPoints(Number.NaN)).toBe('—');
+  });
+
+  it('greetingByHour：按时段返回上午好/下午好/晚上好', () => {
+    expect(greetingByHour(5)).toBe('上午好');
+    expect(greetingByHour(11)).toBe('上午好');
+    expect(greetingByHour(12)).toBe('下午好');
+    expect(greetingByHour(17)).toBe('下午好');
+    expect(greetingByHour(18)).toBe('晚上好');
+    expect(greetingByHour(23)).toBe('晚上好');
+    expect(greetingByHour(0)).toBe('晚上好');
+    expect(greetingByHour(4)).toBe('晚上好');
+  });
+
+  it('formatDateWithWeekday：年月日 + 星期', () => {
+    expect(formatDateWithWeekday(new Date(2026, 11, 31))).toBe('2026年12月31日 星期四');
+    expect(formatDateWithWeekday(new Date(2026, 0, 4))).toBe('2026年1月4日 星期日');
+    expect(formatDateWithWeekday(new Date(2025, 5, 7))).toBe('2025年6月7日 星期六');
   });
 });

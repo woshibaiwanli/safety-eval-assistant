@@ -58,8 +58,10 @@ export interface LedgerStats {
   /** 不含作废 */
   totalDeduction: number;
   totalDeductionIncludingVoided: number;
-  /** 台账中 points_state=PENDING_MANUAL 条数 */
+  /** 台账中 points_state=PENDING_MANUAL 条数（不含作废） */
   pendingManualCount: number;
+  /** 台账中 evidence_status=PENDING_EVIDENCE 条数（不含作废） */
+  pendingEvidenceCount: number;
   byType: LedgerStatBucket[];
   bySeverity: LedgerStatBucket[];
   byClause: LedgerClauseBucket[];

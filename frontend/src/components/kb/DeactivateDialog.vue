@@ -334,7 +334,7 @@ async function confirmDeactivate(): Promise<void> {
       </el-descriptions>
 
       <p class="deactivate__note">
-        当前版本尚未接入问题单与整改台账，受影响数量在 M2 恒为 0；停用后该版本条款与切片默认不再返回，但历史引用仍可追溯。
+        停用后，该版本条款与切片默认不再被检索与智能助手引用；历史问题单、复核台账与整改记录仍可追溯。
       </p>
 
       <div
