@@ -136,6 +136,19 @@ safety-eval-assistant/
 └── .github/workflows/ci.yml # CI：backend / frontend / contract
 ```
 
+## Docker 一键部署（M7 起，容器化三件套）
+
+```bash
+cp .env.example .env        # 必填 SAE_ADMIN_USERNAME / SAE_ADMIN_INITIAL_PASSWORD（首次登录强制改密）
+docker compose up -d --build   # postgres + backend + frontend（Nginx），首次约 5–15 分钟
+# 打开 http://localhost
+```
+
+- 初始管理员：`admin`（来自 `.env` 的 `SAE_ADMIN_USERNAME`）+ `SAE_ADMIN_INITIAL_PASSWORD`，首次登录强制改密；**登录后请从 `.env` 删除该密码**。
+- 演示数据：管理员登录 →「知识库」→「导入演示数据」（或 `POST /api/admin/demo/import`，幂等）；导入后自动提交 `KB_INDEX` 向量索引任务，「标准匹配」即可提问。
+- 详情（升级/排错/停止与数据保留）：[`docs/ops/部署运行手册.md`](docs/ops/部署运行手册.md)；备份与恢复演练：[`docs/ops/restore-drill.md`](docs/ops/restore-drill.md)。
+- 仅本地开发（后端/前端在宿主机跑）仍用 `docker compose up -d postgres`（见下文「快速开始」）。
+
 ## 快速开始（本地运行）
 
 前置：Docker Desktop 已启动并显示 `Engine running`；本机 JDK 21（`D:/Java/jdk21`）、Node 22。
