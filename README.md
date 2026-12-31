@@ -4,7 +4,7 @@
 
 > **项目定位**：Java 全栈方向学生的单人练手项目；不会投入真实业务使用，演示数据自拟，但按“可上线”的工程标准规划、实现与验收。
 >
-> **当前状态**：规划 M0–M7 **全部里程碑已交付**（`v0.0.1-m0` … `v1.0.0`，2026-12-31）；**v1.1.0 完成 Agent 化改造**：新增 `agent` 模块（**ReAct 执行循环、工具注册与调用、会话记忆、运行状态持久化**，全部落 PostgreSQL）、统一模型档案配置（`sae.ai.profiles` + `chat-profile`，换模型/换供应商不改代码）、前端「智能助手」对话页 `/agent`（展示 ReAct 步骤、工具清单、取消与错误态）。既有业务闭环（检索 → 条款解读 → 问题单追问补齐 → 规则扣分 → 人工确认入台账 → 单条/批量整改）全部保留。**Agent 架构与使用指南见 [`docs/12-Agent架构与使用指南.md`](docs/12-Agent架构与使用指南.md)。** 本地已接入真实模型（通义系 MaaS：`qwen-flash-2025-07-28` + `qwen3.7-text-embedding-flash`）并通过真机冒烟。
+> **当前状态**：规划 M0–M7 **全部里程碑已交付**（`v0.0.1-m0` … `v1.0.0`）；**v1.1.0 完成 Agent 化改造**（`agent` 模块：ReAct 循环、工具注册与调用、会话记忆、运行状态持久化，全部落 PostgreSQL；统一模型档案配置 `sae.ai.profiles` + `chat-profile`）；**v1.2.0 完成统一入口清理与生产化收口**：**以 Agent 为统一对话入口**——登录即进入 `/agent` 智能工作台（真实业务概览 + 快捷业务模块 + 对话），删除与 Agent 重叠的旧页面 `/match`、`/interpret`、`/kb/retrieval-test` 与 M1 占位工作台（旧地址全部重定向），Agent 做不了的业务保留为独立模块；新增管理员「系统管理」页 `/admin`（用户管理 / AI 调用记录 / 审计日志）；全站视觉刷新。**Agent 架构与使用指南见 [`docs/12-Agent架构与使用指南.md`](docs/12-Agent架构与使用指南.md)，清理与影响范围清单见 [`docs/13-M9清理与生产化记录.md`](docs/13-M9清理与生产化记录.md)。** 本地已接入真实模型（通义系 MaaS：`qwen-flash-2025-07-28` + `qwen3.7-text-embedding-flash`）并通过真机冒烟。
 
 ## 先看什么
 
@@ -22,6 +22,7 @@
 | 10 | [`docs/adr/README.md`](docs/adr/README.md) | ADR-0001…0015 索引（架构决策记录；ADR-0015 替代 ADR-0003） |
 | 11 | [`CHANGELOG.md`](CHANGELOG.md) | 每个版本的变更记录 |
 | 12 | [`docs/12-Agent架构与使用指南.md`](docs/12-Agent架构与使用指南.md) | **v1.1.0 新增**：Agent 架构（ReAct/工具/记忆/状态）、统一模型配置切换、目录与模块职责、运行验证与排错 |
+| 13 | [`docs/13-M9清理与生产化记录.md`](docs/13-M9清理与生产化记录.md) | **v1.2.0 新增**：统一入口清理清单（删除/合并/保留/影响范围）、系统管理与工作台改造、验证结果 |
 
 ## 规划结论（一页版）
 
@@ -47,6 +48,7 @@
 | M6 F4 批量整改与异步任务 | `v0.6.0-m6` | **已完成（2026-12-31）** |
 | M7 质量加固、部署与验收发布 | `v1.0.0` | **已完成（2026-12-31）**；`v1.0.1` 修复 KB_INDEX 分批读配置 |
 | M8 Agent 化改造（ReAct/工具/记忆/状态 + 统一模型配置） | `v1.1.0` | **已完成（2026-12-31）** |
+| M9 统一 Agent 入口清理 + 生产化收口（系统管理 / 工作台 / 视觉） | `v1.2.0` | **已完成（2026-12-31）** |
 
 **M1 已实现的能力**（细节见 [`CHANGELOG.md`](CHANGELOG.md)）：
 
@@ -65,7 +67,7 @@
 - 检索与 F1 匹配（`retrieval`）：查询归一化 + 术语表扩展（`retrieval/glossary.txt` 12 条，如 灭火器→灭火器材/消防器材）+ 停用字 bigram 切词；关键词通道（条款号/标题/正文 ILIKE + trgm 相似度，按命中查询词数粗排）+ 向量通道（pgvector 余弦，HNSW，按 `embedding_model_id` 过滤）经 RRF（k=60）融合；默认只检索“当前版本 + 生效条款且已发布”的切片，默认包含已校对的自定义标准并打 `CUSTOM_UNVERIFIED` 提醒，`includeHistory`/`mandatoryOnly`/`industry`/`domain`/`libraryIds` 可过滤；证据分 `0.6*余弦 + 0.4*min(命中词数/2,1)` 与 `0.45` 阈值，外加 `keywordHitCount==0 && top1Cosine<0.50` 等规则，未过阈值直接拒答（`INSUFFICIENT_EVIDENCE` + `insufficientReason` + 已检索范围 `searchScope` + 建议动作 `ADD_KEYWORDS`/`MANUAL_PICK_CLAUSE`/`UPLOAD_STANDARD`/`ENABLE_HISTORY`/`RETRY`），不返回“最像的一条”；通过阈值后调重排模型，输出每候选 `relevance`（STRONG/WEAK/NONE）、`confidence`、`matchReason`，`NONE` 丢弃，仍无可靠依据转拒答；每条候选带 `clauseId/standardVersionId/standardNo/versionLabel/effectStatus/anchors(页码+字符偏移)/quote（条款原文）/chunkId/scoreBreakdown/source(KEYWORD|VECTOR|BOTH)/linkedRules`，`ai.citations` 与 items 对齐；Embedding 不可用 → 仅关键词并标 `DEGRADED/EMBEDDING_UNAVAILABLE`；重排不可用/超时/限流/输出非法/未配置 → 候选照常返回 + `aiStatus=NOT_GENERATED` + `degradeReason`；AI 永不产出分值/等级（响应无 `points/score/level` 字段），疑似注入输入/输出打 `INJECTION_SUSPECTED` 并只当数据；返回 `topScore/threshold/top1Cosine/keywordHitCount/evidenceScore/expandedTerms/retrievalLogId/tookMs/timing`；`/test` 额外返回 `rawScores`（仅 ADMIN）。
 - 索引任务（`KB_INDEX`）：发布标准（`kb` 发布流程）、演示数据导入后自动提交；按版本分批（每批 32 条）向量化并写入 `kb_chunk_embedding`（同版本同模型旧向量置 `is_active=false` 后插入新行，回写 `standard_version.embedding_model_id/index_version/chunk_count`），幂等可重跑；`POST /api/retrieval/index`（ADMIN，body `{versionId}` 或 `{all:true}` 或 `{}`，支持 `Idempotency-Key`）→ 202 + 任务；`GET /api/retrieval/status`（ADMIN：模式/模型/文档/版本/条款/切片/已索引切片/术语表数）。
 - 反馈与审计：`POST /api/retrieval/feedback`（登录，reason ∈ `NOT_RELEVANT/CROSS_INDUSTRY/WRONG_CLAUSE_NO/QUOTE_MISMATCH`，可带 `retrievalLogId`/`clauseId`/`note`）、`GET /api/retrieval/feedback?mine&state`（评估员仅自己、ADMIN 可看全部）；审计 `RETRIEVAL_FEEDBACK_CREATED`、`RETRIEVAL_INDEX_REQUESTED`。
-- 前端：`/match`（「标准匹配」：自然语言提问 → 候选卡片带条款号/标题/版本/生效状态/命中的规则/原文引文/置信度与匹配理由/回链锚点/分数拆解；拒答面板显示原因、已检索范围与建议动作；降级横幅区分 AI 不可用与仅关键词；筛选面板支持标准范围、行业、领域、是否含历史/仅强制/含自定义标准；每条候选可提交反馈；AI 调用留痕与检索日志编号）、`/kb/retrieval-test`（「检索测试」仅 ADMIN：原始分数表 `rawScores`、耗时分解、降级与警告、术语扩展、可一键重建索引并轮询任务；评估员访问跳 `/403`）。
+- 前端：~~`/match`（标准匹配）与 `/kb/retrieval-test`（检索测试台）~~ —— **v1.2.0 起收敛到 Agent**：检索/解读由 `/agent` 的 `kb_search`、`clause_interpret` 承接（最终答复列条款号+原文摘录与结构化解读），索引状态与重建在「知识库 → 索引管理」（ADMIN）；旧 `/match`、`/interpret` 重定向到 `/agent`，`/kb/retrieval-test` 重定向到 `/kb`（详见 `docs/13`）。
 - 评测：`backend/src/test/resources/golden/golden-set.jsonl` 扩到 **105 条**（检索 55 = 应命中 30（条款号精确 5/口语 15/多条款 10）+ 跨行业干扰 10 + 库外 10 + 注入 5；扣分 30；不编造 10；整改 10），与演示库条款正文最大字符重合率 0.2857（< 0.30），冻结为 `datasetVersion=v1`；`com.sae.eval.RetrievalEvalIT` 驱动 `POST /api/retrieval/search` 实测 55 条检索样本并断言六项指标；`-Deval.write=true` 输出 `docs/eval/reports/<yyyyMMdd-HHmm>-<modelId>.md/.json` 与 `docs/eval/baseline-v1.json`。STUB 管线版实测（2026-12-31）：Top-3 召回 40/40=1.0000（≥0.85）、MRR@5 0.9875（≥0.75）、引用合法率 450/450=1.0000（硬门禁）、引用忠实度 450/450=1.0000（≥0.95）、库外拒答 10/10=1.0000（≥0.90）、误拒 0/40=0.0000（≤0.20）、注入结构安全 5/5、输入重合率 0.2857（<0.30）。**口径**：合成演示库 + STUB 模式，不代表真实标准库或真实模型表现；真实模型版需配置 `.env`（`SAE_AI_MODE=REAL`、`AI_BASE_URL`、`AI_API_KEY`、`SAE_AI_CHAT_MODEL`、`SAE_AI_EMBEDDING_MODEL`（1024 维））后用同一命令重跑并留档。
 
 **M2 已实现的能力**（细节见 [`CHANGELOG.md`](CHANGELOG.md)，验收映射见 [`docs/08-M2验收记录.md`](docs/08-M2验收记录.md)）：
@@ -81,7 +83,7 @@
 **M4 已实现的能力**（F2 条款解读，MVP+；细节见 CHANGELOG）：
 
 - `POST /api/ai/clause-interpret`：单条条款 + 可选项目档案 → 七区块结构化解读（原文与适用范围/要求点带原文·推演标签/核查清单 资料·现场·人员/高频问题带规则库·AI 推演来源标签/责任建议/关联评分规则/待补充信息）；`QuoteChecker` 保证引用为条款原文子串（违规丢弃，全部违规 → `NOT_GENERATED`）；无档案 → 通用版提示；**不生成分值**；提示词 `f2-interpret@v1`；补充说明注入扫描。
-- 解读笔记（≤5000 字、审计留痕）；`/interpret` 页面（检索候选点选、项目下拉、七区块渲染、来源徽标、通用版/降级横幅）；检索页候选卡「解读」入口；`V11 interpret_note`；错误码 `SAE-INT-*`。
+- 条款解读由 `/agent` 的 `clause_interpret` 工具承接（七区块要点在答复中分点呈现；`POST /api/ai/clause-interpret` 保留为系统 API）；解读笔记接口与 `/interpret` 页面于 **v1.2.0 下线**（`interpret_note` 表与历史数据保留）；`V11 interpret_note`；错误码 `SAE-INT-*`。
 
 **M5 已实现的能力**（MVP 完成；细节见 CHANGELOG，验收映射见 [`docs/10-M5验收记录.md`](docs/10-M5验收记录.md)）：
 
@@ -98,6 +100,16 @@
 - **通用行级重试**：`POST /api/jobs/{jobId}/items/{itemId}/retry` 与 `POST /api/jobs/{jobId}/items/retry {onlyFailed:true}`（attempt 上限 `JOB-2004`），重试后仅处理未成功行、成功行不重复。
 - 错误报告与结果导出 xlsx（行号/列名/原因、公式注入防护）；docx 约定模板解析（每段“问题单ID：…”）。
 - 前端 `/remediations/batch` 批量整改页（拖拽上传 → 预览表 → 提交 → 进度轮询 → 错误报告/结果导出 → 仅重传错误行）。
+
+**M9 已实现的能力（统一 Agent 入口清理与生产化，v1.2.0；完整删除/合并/保留/影响范围清单见 [`docs/13-M9清理与生产化记录.md`](docs/13-M9清理与生产化记录.md)）**：
+
+- **统一入口**：登录后默认进入 `/agent`「智能助手」工作台——时段问候 + 真实业务概览（台账已确认/扣分合计、待人工核定、证据待补、待办问题单，全部来自 `/api/ledger/stats` 与 `/api/issues`，加载骨架、失败降级可重试）+ Agent 做不了的业务快捷卡片（问题单、复核台账、批量整改、知识库、项目；ADMIN 另有规则库、系统管理）+ 示例问题 + 复核声明；不自动选中历史会话，点击左侧会话再进入对话。
+- **清理重复能力**：删除前端 `MatchView` / `InterpretView` / `RetrievalTestView` / `WorkbenchView` 及 5 个 match 组件、`api/interpret`、`utils/interpret`、`utils/retrieval`、`types/interpret`、`types/retrieval`（必要函数迁入 `utils/kb.ts`、`types/kb.ts`），`api/retrieval` 仅留索引状态/重建；后端下线 `POST /api/interpret/notes*`、`POST/GET /api/retrieval/feedback`、`POST /api/retrieval/test`（删 13 个类/文件与 5 个关联用例）；`/api/meta/dictionaries` 移除 `feedbackReasons`、`purposes` 对齐枚举；OpenAPI paths 86→82、operations 105→99。
+- **能力承接**：F1 检索 → Agent `kb_search`；F2 解读 → Agent `clause_interpret` + 提示词结构化（要求点 / 核查清单 / 高频问题 / 关联规则）；索引状态与重建 → 知识库页「索引管理」弹窗（ADMIN，`IndexManageDialog.vue`，状态+进度条+重建全部+任务轮询）；旧地址 `/`、`/workbench`、`/match`、`/interpret` → `/agent`，`/kb/retrieval-test` → `/kb`，无失效入口。
+- **系统管理 `/admin`（ADMIN，新增）**：用户管理（关键词/角色/状态筛选、分页、新建、编辑、启用/停用（不可停用自己）、重置密码（密码策略实时校验））、AI 调用记录（purpose/status 筛选、分页、详情含请求/响应摘录、tokens、耗时、错误码、traceId）、审计日志（分类/事件类型/对象类型/日期范围筛选、分页、详情 JSON）。
+- **视觉与文案**：`tokens.css` 阴影/圆角/surface/focus-ring 与现代 Element Plus 覆盖（保留既有 `--sa-*` 变量）；顶栏 sticky + 盾形品牌标 + 图标胶囊导航 + 用户首字母头像；登录页双栏视觉；Agent 对话气泡/卡片化输入区；删除 M1 占位工作台与全部开发期文案（STUB 提示改为「当前为离线演示模式」）。
+- **保留**：V1–V17 表与历史数据（`retrieval_feedback`、`interpret_note` 保留但无读写路径）、全部业务模块与 API（`/api/retrieval/search`、`/api/ai/clause-interpret`、`/api/ai/calls`、`/api/audit-events`、`/api/admin/users` 等）、Agent 4 工具/记忆/状态与 `scripts/agent-smoke.mjs`。
+- **验证**：后端 **578 测试全绿**（Surefire 390 + Failsafe 188；减少 5 个均属被下线接口直接相关用例）；前端 **214 单测**（21 文件）+ lint/typecheck/build 全绿；真实模型真机冒烟 **30 项全过**（旧端点 404、Agent 检索+规则/规则查询/结构化解读/台账统计、`/admin` 数据源、索引状态）。
 
 **M8 已实现的能力（Agent 化改造，v1.1.0；详解见 [`docs/12-Agent架构与使用指南.md`](docs/12-Agent架构与使用指南.md)）**：
 
@@ -136,15 +148,20 @@ safety-eval-assistant/
 │       ├── demo/            # 合成演示数据一键导入（ADMIN），导入后自动提交 KB_INDEX
 │       ├── ai/              # AiGateway 端口、Stub / OpenAI 兼容适配、F1 重排提示词与模板、ai_call_log 与调用记录接口
 │       ├── agent/           # M8 Agent 核心：domain(ReAct/工具模型) app(循环/执行器/校验/编解码) tools(4 个工具) infra(仓储/配置) api(7 端点)
-│       └── retrieval/       # 混合检索（关键词+向量+RRF）、证据阈值与拒答、降级、F1 编排、KB_INDEX 任务、检索反馈与测试台
+│       ├── retrieval/       # 混合检索（关键词+向量+RRF）、证据阈值与拒答、降级、KB_INDEX 索引任务、索引状态（M9 起不含反馈/测试台）
+│       ├── interpret/       # F2 条款解读（QuoteChecker 引用校验、通用版提示；M9 起仅保留 POST /api/ai/clause-interpret）
+│       ├── issue/  ledger/  remediation/   # F3 问题单与规则引擎、复核台账、F4 单条/批量整改
 │   └── src/main/resources/db/migration/   # Flyway V1–V17（V17 = agent_session/message/run/step + AGENT_CHAT）
 │   └── src/main/resources/db/demo/        # 合成演示数据 SQL（demo-data.sql）
 │   └── src/main/resources/prompts/        # 提示词模板（f1-match/v1.md）
 │   └── src/main/resources/retrieval/      # 检索术语表 glossary.txt
-│   └── src/test/...         # 单元/架构/OpenAPI 快照 + Testcontainers 集成测试（共 352 个；黄金集评测 RetrievalEvalIT）
+│   └── src/test/...         # 单元/架构/OpenAPI 快照 + Testcontainers 集成测试（共 578 个；黄金集评测 RetrievalEvalIT / IssueEvalIT）
 ├── frontend/                # Vue 3 + TS + Vite + Element Plus
 │   ├── package.json / vite.config.ts / tsconfig.json / eslint.config.js
 │   └── src/{api,stores,layouts,views,components,utils,types,styles,router}
+│       ├── views/AgentView.vue          # ★ 智能工作台（/agent：Agent 对话 + 业务概览 + 模块入口）
+│       ├── views/SystemAdminView.vue    # ★ 系统管理（/admin：用户管理 / AI 调用记录 / 审计日志）
+│       └── components/kb/IndexManageDialog.vue # 知识库页索引管理弹窗（ADMIN）
 ├── scripts/check-env.sh     # 环境自检（JDK21/Node/Docker/Git）
 └── .github/workflows/ci.yml # CI：backend / frontend / contract
 ```
@@ -158,7 +175,7 @@ docker compose up -d --build   # postgres + backend + frontend（Nginx），首�
 ```
 
 - 初始管理员：`admin`（来自 `.env` 的 `SAE_ADMIN_USERNAME`）+ `SAE_ADMIN_INITIAL_PASSWORD`，首次登录强制改密；**登录后请从 `.env` 删除该密码**。
-- 演示数据：管理员登录 →「知识库」→「导入演示数据」（或 `POST /api/admin/demo/import`，幂等）；导入后自动提交 `KB_INDEX` 向量索引任务，「标准匹配」即可提问。
+- 演示数据：管理员登录 →「知识库」→「导入演示数据」（或 `POST /api/admin/demo/import`，幂等）；导入后自动提交 `KB_INDEX` 向量索引任务，在「智能助手」页即可提问（索引状态可在「知识库 → 索引管理」查看与重建）。
 - 详情（升级/排错/停止与数据保留）：[`docs/ops/部署运行手册.md`](docs/ops/部署运行手册.md)；备份与恢复演练：[`docs/ops/restore-drill.md`](docs/ops/restore-drill.md)。
 - 仅本地开发（后端/前端在宿主机跑）仍用 `docker compose up -d postgres`（见下文「快速开始」）。
 
@@ -198,13 +215,11 @@ cd frontend && npm ci && npm run dev      # 打开 http://localhost:5173
 ```
 
 > 初始管理员只在“库中没有任何用户”时创建一次；创建后建议删掉 `.env` 里的 `SAE_ADMIN_INITIAL_PASSWORD`。
-> 演示数据导入（或发布标准）后会自动提交 `KB_INDEX` 向量索引任务，在「检索测试」页或 `GET /api/jobs` 可见；索引完成后即可在「标准匹配」页提问（例如：`风机机舱里的灭火器压力表看着不正常，平时也没人检查` → 命中 `SYN-LXFD-04-001 风机机舱灭火器配置与检查`；`煤矿瓦斯抽采达标评判怎么做？` → 拒答并给出建议动作）。默认 `SAE_AI_MODE=STUB` 零成本离线可跑；要用真实模型时把 `.env` 切到 `SAE_AI_MODE=REAL` 并填 `AI_BASE_URL`/`AI_API_KEY`/`SAE_AI_CHAT_MODEL`/`SAE_AI_EMBEDDING_MODEL`（1024 维），未配置或调用失败时自动降级并在页面/响应中标注原因。
+> 演示数据导入（或发布标准）后会自动提交 `KB_INDEX` 向量索引任务，在「知识库 → 索引管理」（ADMIN）或 `GET /api/jobs` 可见；索引完成后即可在「智能助手」页提问（例如：`风机机舱里的灭火器压力表看着不正常，平时也没人检查` → Agent 调用 `kb_search` 命中 `SYN-LXFD-04-001 风机机舱灭火器配置与检查`，并可按需继续调用 `rule_lookup`/`clause_interpret`；库外问题如实说明无依据）。默认 `SAE_AI_MODE=STUB` 零成本离线可跑；要用真实模型时把 `.env` 切到 `SAE_AI_MODE=REAL` 并填 `AI_BASE_URL`/`AI_API_KEY`/`SAE_AI_CHAT_MODEL`/`SAE_AI_EMBEDDING_MODEL`（1024 维），未配置或调用失败时自动降级并在页面/响应中标注原因。
+> 登录后默认进入 `/agent`「智能助手」工作台：上方是真实业务概览（台账已确认/扣分合计/待人工核定/证据待补/待办问题单）与 Agent 做不了的业务快捷入口（问题单、复核台账、批量整改、知识库、规则库[ADMIN]、项目、系统管理[ADMIN]）；对话中可展开每轮 ReAct 步骤。旧地址 `/match`、`/interpret`、`/workbench` 自动跳转 `/agent`，`/kb/retrieval-test` 自动跳转 `/kb`。
 > 接口文档（本地）：<http://localhost:8080/swagger-ui.html>（生产不暴露，M7 由 Nginx 不反代）。
-> M2 新增页面：`/kb`（知识库）、`/kb/:docId`（题录详情与版本）、`/kb/versions/:versionId/review`（条款校对与发布）、`/rules`（规则库，仅 ADMIN；评估员访问跳 `/403`）。
-> M3 新增页面：`/match`（标准匹配，所有登录角色）、`/kb/retrieval-test`（检索测试台，仅 ADMIN；评估员访问跳 `/403`）。
-> M4/M5 新增页面：`/interpret`（条款解读）、`/issues`（问题单工作台）、`/issues/:id`（问题单详情）、`/ledger`（复核台账）、`/remediations/:id`（整改方案）；检索页候选卡新增「解读」「带入问题单」入口。
-> M6 新增页面：`/remediations/batch`（批量整改，登录即可；菜单「批量整改」）。
-> M8 新增页面：`/agent`（智能助手，登录即可；菜单「智能助手」）——发送问题后实时展示 ReAct 步骤（thought/工具/观察/耗时）与最终答复。
+> 当前页面（v1.2.0，共 8 个菜单）：**智能助手** `/agent`（默认首页）、**项目** `/projects`、**问题单** `/issues`、**复核台账** `/ledger`、**批量整改** `/remediations/batch`、**知识库** `/kb`（含 `/kb/:docId`、`/kb/versions/:versionId/review`、「索引管理」弹窗）、**规则库** `/rules`（ADMIN）、**系统管理** `/admin`（ADMIN：用户管理 / AI 调用记录 / 审计日志）。
+> 其他路由：`/issues/:id`、`/remediations/:id`、`/login`、`/403`、`/404`。旧页面 `/workbench`、`/match`、`/interpret` 已于 v1.2.0 下线并重定向到 `/agent`，`/kb/retrieval-test` 重定向到 `/kb`（详见 `docs/13-M9清理与生产化记录.md`）。
 
 ## 测试与校验
 
@@ -220,6 +235,7 @@ cd frontend && npm run lint && npm run typecheck && npm run test:unit && npm run
 cd backend && ./mvnw -B -Dtest=OpenApiSnapshotTest -Dopenapi.write=true test
 ```
 
+2026-12-31 本地结果（M9，统一入口清理与生产化 / v1.2.0）：后端 **578 个测试全绿**（Surefire 390 + Failsafe 188；较 M8 减少 5 个，均为被下线接口直接相关用例：`RetrievalFeedbackIT` 3、`InterpretIT` 笔记 1、`RetrievalIT` `/test` 1；ArchUnit 21 条；OpenAPI 快照 82 paths / 99 operations）；前端 **214 单测全绿**（21 文件；新增 `api/system.spec` 12、`utils/system.spec` 10、`utils/agent.spec` +4、`utils/kb.spec` +1，重写 `api/retrieval.spec` 5，删除 3 个旧 spec），lint 0 错 / typecheck 0 错 / build 通过；打包 jar + 本地库 + 真实模型（通义系 MaaS，REAL 模式）真机冒烟 **30 项全过**：旧端点 404 ×5、保留的 `/api/retrieval/search` 正常、Agent 检索+规则（`kb_search → rule_lookup`，答复引用 `SYN-LXFD-04-001` 与 `R-FIRE-001` 扣 1 分/上限 2 分）、规则查询、结构化解读（要求点/核查/常见问题）、台账统计（4 项真实数字）、`/admin` 数据源（用户 2 人、审计日志、`AGENT_CHAT` 调用与详情摘录）。详见 `docs/13-M9清理与生产化记录.md`。
 2026-12-31 本地结果（M8，Agent 化改造 / v1.1.0）：后端 **583 个测试全绿**（Surefire 390 + Failsafe 193；新增 agent 域/应用层单测 71、`AgentIT` 8、`AgentMaxStepsIT` 1、`AgentDegradeIT` 1、ai 层 `AiProfilesTest` 14 / `AiStubAgentChatPolicyTest` 30 / `AgentChatGatewayIT` 4 等；ArchUnit 21 条）；前端 **239 单测全绿**（22 文件）；**真实模型真机冒烟 33 项全过**（你的 MaaS：`qwen-flash-2025-07-28` + `qwen3.7-text-embedding-flash`）：工具目录 4 个 → 灭火器问题 ReAct（`kb_search` 命中 `SYN-LXFD-04-001`，模型自主追加 `rule_lookup`，`clause_interpret` 传参错误被工具优雅拒绝后纠错 → final，约 7s/8.3k tokens）→ 同会话追问规则（`R-FIRE-001`，亦验证了上游 429 限流时运行正确失败为 `SAE-AI-4002` 且退避重试成功）→ 解读路径（`kb_search → clause_interpret`）→ 台账统计（`ledger_stats`，扣分合计 0）→ 库外问题如实说无依据 → 会话/运行/步骤/`ai_call_log(AGENT_CHAT)` 全部落库且不泄露密钥。
 2026-12-31 本地结果（M6）：后端 **447 个测试全绿**（Surefire 268 + Failsafe 179；新增 `BatchFileParserTest`、`RemediationRowValidatorTest`、`RemediationBatchIT` 6 用例——5 行文件含 2 错误行的预览/提交/PARTIAL/幂等/错误报告/修正重传/行级重试全链路，跑在 Testcontainers 真实 PostgreSQL + POI 生成的 xlsx 上；ArchUnit 扩至 21 条）；前端 **215 个单测全绿**（20 个测试文件），lint/typecheck/build 通过。批量链路（预览→提交→PARTIAL→行级重试→错误报告）由 `RemediationBatchIT` 以真实 HTTP + 真实数据库端到端覆盖；STUB 模式下 50 行批量远低于 5 分钟（AC-11 的真实模型口径待 Key）。
 2026-12-31 本地结果（M5，MVP 完成）：后端 **427 个测试全绿**（Surefire 254 + Failsafe 173，含 `RuleCalculatorTest` 9、`NormalizedComposerTest` 5、`IssueStateMachineTest` 2、`IssueIT` 6、`IssueEvalIT` 2（黄金集 deduction 30 + noFabrication 10）、`LedgerIT` 6、`LedgerExportLimitIT` 1、`CellSanitizerTest` 3、`RemediationIT` 11、`RemediationDegradeIT` 1、`RemediationDocxWriterTest` 3；ArchUnit 20 条）；前端 **194 个单测全绿**（18 个测试文件），lint/typecheck/build 通过；打包 jar + 本地库真实进程冒烟 **43 项**全过（创建问题单 → 抽取不编造 → 部分追问补齐自动重算 → 挂条款/规则 → `R-FIRE-001` 2 具=2 分计算式可追溯 → 提交复核 → 确认入台账 + 幂等重放 → 台账统计 → 整改生成/docx 导出/编辑 v2 → 复制清空 → 作废后合计扣除 → 时间轴 → 越权 404）；`IssueEvalIT` 黄金集扣分子集一致率 100%。

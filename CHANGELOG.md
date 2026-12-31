@@ -4,6 +4,35 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-31
+
+> M9 清理重复能力 + 生产化收口：以 Agent 为统一对话入口；完整删除/合并/保留/影响范围清单见 `docs/13-M9清理与生产化记录.md`。
+
+### 删除（与 Agent 重叠或仅服务旧流程）
+
+- **前端页面**：`views/MatchView.vue`（标准匹配）、`views/InterpretView.vue`（条款解读）、`views/RetrievalTestView.vue`（检索测试台）、`views/WorkbenchView.vue`（M1 占位工作台）；`components/match/` 整目录（`CandidateCard`、`FeedbackDialog`、`InsufficientPanel`、`ResultBanners`、`SearchFilterPanel`）。
+- **前端死代码**：`api/interpret.ts`+spec、`utils/interpret.ts`+spec、`types/interpret.ts`、`utils/retrieval.ts`+spec（`formatEffectStatus`/`effectStatusTagType` 迁入 `utils/kb.ts`）、`types/retrieval.ts`（`IndexStatus`/`IndexRequestPayload` 迁入 `types/kb.ts`）；`api/retrieval.ts` 精简为 `getRetrievalStatus` + `requestIndex`。
+- **后端接口**：`POST /api/interpret/notes`、`GET /api/interpret/notes`、`GET /api/interpret/notes/{noteId}`（解读笔记）；`POST /api/retrieval/feedback`、`GET /api/retrieval/feedback`；`POST /api/retrieval/test`。
+- **后端代码**：`NoteAppService`、`InterpretNoteRepository`、`NoteCreateRequest`、`NoteCreatedDto`、`NoteDto`、`FeedbackAppService`、`RetrievalFeedbackRepository`、`FeedbackRequest`、`FeedbackDto`、`FeedbackCreatedDto`、`RawScore`、`RetrievalAppService.testSearch`、`SearchResponse.rawScores`；`AuditActions` 移除 `RETRIEVAL_FEEDBACK_CREATED`、`INTERPRET_NOTE_CREATED`；`MetaController` 字典移除 `feedbackReasons`、`purposes` 移除失效 `EMBED` 并补 `AGENT_CHAT`；`ErrorCode.RET_2001` 文案改为「项目或标准版本不存在」。
+- **测试**：`RetrievalFeedbackIT`（3 用例）、`InterpretIT.notesCreateListFilterAndAudit`、`RetrievalIT.adminTestEndpointReturnsRawScoresAndTiming`；`RetrievalEvalIT` 报告模板去掉 `/test`+`rawScores` 指引。
+
+### 新增 / 变更
+
+- **统一入口（前端）**：登录后默认进入 `/agent`「智能助手」；`AgentView.vue` 升级为工作台首页——时段问候+显示名+日期、4 张真实 KPI 卡（台账已确认/扣分合计、待人工核定、证据待补、待办问题单；来自 `getLedgerStats` 与 `listIssues`，骨架加载、失败 `—` 可重试）、快捷业务模块卡片（问题单/复核台账/批量整改/知识库/项目 + ADMIN 的规则库、系统管理）、示例问题、复核声明；不自动选中历史会话，支持 `?sessionId=` 与 `?q=`；对话气泡/卡片化输入区视觉升级。
+- **路由重定向**：`''`、`/workbench`、`/match`、`/interpret` → `/agent`；`/kb/retrieval-test` → `/kb`（放在 `kb/:docId` 之前）；无失效入口。
+- **索引管理**：新增 `components/kb/IndexManageDialog.vue`，知识库页 PageHeader 增加 ADMIN「索引管理」按钮：展示 AI 模式/模型/文档·版本·条款·切片/索引覆盖进度/术语数；「重建全部索引」→ `POST /api/retrieval/index {all:true}` + `useJobPolling` 轮询 + 终态刷新状态。
+- **系统管理 `/admin`（ADMIN，新增）**：`views/SystemAdminView.vue` + `api/system.ts` + `types/system.ts` + `utils/system.ts`：用户管理（筛选/分页/新建/编辑/启停（不可停用自己）/重置密码（密码策略实时校验））、AI 调用记录（purpose/status 筛选/详情含请求·响应摘录、tokens、耗时、错误码、traceId）、审计日志（类别/事件类型/对象类型/日期范围筛选/详情 JSON）；接入路由（`roles: ['ADMIN']`）与菜单。
+- **视觉刷新**：`tokens.css` 新增阴影/圆角/surface/focus-ring 与现代 Element Plus 覆盖（保留既有 `--sa-*` 变量名）；`AppLayout.vue` sticky 顶栏 + 盾形品牌标 + 图标胶囊导航 + 用户首字母头像 + 离线模式细条；`LoginView.vue` 双栏视觉与生产文案；`PageHeader.vue` 排版优化。
+- **文案清理**：删除 M1 占位工作台与开发期文案；`DeactivateDialog` 停用说明改为真实口径；STUB 提示统一为「当前为离线演示模式（STUB）：AI 结果为规则模拟，不调用真实模型」；`IssueDetailView`/`IssueWorkbenchView` 去掉对已删「标准匹配」的引用。
+- **Agent 提示词增强**：`resources/agent/react-system.md` 的最终答复要求改为结构化呈现（检索列条款号/标准号/原文摘录；解读按「要求点/核查清单（资料·现场·人员）/高频问题/关联评分规则」分点；规则列编码/等级/计分；台账给数字；不复述完整 JSON；≤600 字；必须以「AI 生成，需评估员复核」结尾）；`StubAgentChatPolicy` 未改。
+- **文档**：新增 `docs/13-M9清理与生产化记录.md`；更新 `README.md`、`docs/00-项目规划.md`、`docs/12-Agent架构与使用指南.md`、`docs/05-错误码约定.md`、`docs/eval/README.md`、`docs/ops/部署运行手册.md`、`docs/ops/restore-drill.md`；重生成 `docs/api/openapi.json`（paths 82 / operations 99）。
+- **验证**：后端 **578 测试全绿**（Surefire 390 + Failsafe 188）；前端 **214 单测**（21 文件）+ lint/typecheck/build 全绿；真实模型真机冒烟 **30 项全过**（旧端点 404、保留接口正常、Agent 检索+规则/规则查询/结构化解读/台账统计、`/admin` 数据源）。
+
+### 兼容性与影响
+
+- 旧接口直接返回 404，无兼容期；前端旧路由全部重定向；`/api/meta/dictionaries` 的 `feedbackReasons` 与 `purposes.EMBED` 移除、新增 `purposes.AGENT_CHAT`。
+- 无数据库迁移变更；`retrieval_feedback`、`interpret_note` 表与历史数据保留（无读写路径）；无 npm 依赖变化。
+
 ## [1.1.0] - 2026-12-31
 
 ### 新增（Agent 化改造）
