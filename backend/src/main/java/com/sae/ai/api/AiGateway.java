@@ -26,4 +26,10 @@ public interface AiGateway {
      * 由检索层降级为 NOT_GENERATED（候选仍返回）；同样写 ai_call_log（purpose=F1_MATCH）。
      */
     F1RerankResult rerankF1(F1RerankCommand command);
+
+    /**
+     * 未调用模型但需落一条 ai_call_log（如阈值拒答/前置拒绝）：status=REJECTED_INSUFFICIENT_EVIDENCE，返回 aiCallId。
+     * 不计入预算；requestExcerpt 截断、reason 写入 error_message（截断 500）。
+     */
+    String recordSkipped(AiPurpose purpose, Long actorId, String requestExcerpt, String reason);
 }

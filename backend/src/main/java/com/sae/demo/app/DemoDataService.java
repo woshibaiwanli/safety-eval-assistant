@@ -6,6 +6,8 @@ import com.sae.audit.api.AuditRecord;
 import com.sae.audit.api.AuditRecorder;
 import com.sae.auth.api.CurrentUser;
 import com.sae.auth.api.CurrentUserProvider;
+import com.sae.batch.api.JobService;
+import com.sae.batch.api.JobTypes;
 import com.sae.common.domain.ApiException;
 import com.sae.common.domain.ErrorCode;
 import com.sae.demo.api.DemoImportResult;
@@ -49,15 +51,18 @@ public class DemoDataService {
     private final JdbcTemplate jdbcTemplate;
     private final AuditRecorder auditRecorder;
     private final CurrentUserProvider currentUserProvider;
+    private final JobService jobService;
     private final boolean enabled;
 
     public DemoDataService(JdbcTemplate jdbcTemplate,
                            AuditRecorder auditRecorder,
                            CurrentUserProvider currentUserProvider,
+                           JobService jobService,
                            @Value("${sae.demo.enabled:true}") boolean enabled) {
         this.jdbcTemplate = jdbcTemplate;
         this.auditRecorder = auditRecorder;
         this.currentUserProvider = currentUserProvider;
+        this.jobService = jobService;
         this.enabled = enabled;
     }
 
@@ -129,7 +134,24 @@ public class DemoDataService {
                 "导入合成演示数据",
                 detail));
 
+        // 导入后自动提交向量索引任务（KB_INDEX）：演示库切片刚被重建，需要重新向量化才能被检索命中；
+        // 与导入同事务插入 job 行（无幂等 key，重复导入会各自提交一次，索引本身幂等可重跑）。
+        Long demoVersionId = findDemoVersionId();
+        if (demoVersionId != null) {
+            jobService.submit(JobTypes.KB_INDEX, Map.of("versionId", String.valueOf(demoVersionId)), null, actor);
+        }
+
         return DemoImportResult.success(documents, versions, clauses, chunks, rules, projects);
+    }
+
+    /** 演示标准当前版本的 id（导入脚本刚写入，必然存在；不存在返回 null 容错）。 */
+    private Long findDemoVersionId() {
+        return jdbcTemplate.query("""
+                SELECT v.id FROM standard_version v
+                JOIN standard_document d ON d.id = v.document_id
+                WHERE d.standard_no = ? AND v.is_current AND v.deleted_at IS NULL
+                LIMIT 1
+                """, rs -> rs.next() ? rs.getLong(1) : null, DEMO_STANDARD_NO);
     }
 
     private int count(String sql, Object... args) {
