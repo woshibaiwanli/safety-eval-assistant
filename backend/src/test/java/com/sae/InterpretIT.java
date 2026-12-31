@@ -13,8 +13,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * F2 条款解读与笔记集成测试（m4-spec §7，走真实 STUB 网关与演示数据）：
- * 结构齐全、引用为条款原文子串、档案差异、通用版、入参校验/404/401、笔记与审计、AI 调用记录。
+ * F2 条款解读集成测试（m4-spec §7，走真实 STUB 网关与演示数据）：
+ * 结构齐全、引用为条款原文子串、档案差异、通用版、入参校验/404/401、AI 调用记录。
+ * （M9：原解读笔记用例随笔记接口下线移除，interpret_note 表与历史数据保留。）
  */
 class InterpretIT extends RetrievalItBase {
 
@@ -243,74 +244,7 @@ class InterpretIT extends RetrievalItBase {
         assertProblem(anonymous, 401, "SAE-AUTH-3001");
     }
 
-    // ------------------------------------------------------------------ ⑤ 笔记
-
-    @Test
-    void notesCreateListFilterAndAudit() throws Exception {
-        TestApi admin = admin();
-        TestApi assessor = assessor();
-        importDemo(admin);
-        String clauseId = clauseIdOf("SYN-LXFD-04-001");
-        String projectId = demoProjectId();
-
-        admin.post("/api/interpret/notes", Map.of("projectId", projectId, "clauseId", clauseId,
-                "content", "机舱灭火器检查要点：压力表外观与检定有效期"));
-        assertThat(admin.response().getStatus()).isEqualTo(201);
-        String noteId1 = admin.json("$.noteId");
-        assertThat((String) admin.json("$.createdAt")).contains("+08:00");
-
-        assessor.post("/api/interpret/notes", Map.of("projectId", projectId, "clauseId", clauseId,
-                "content", "评估员备注：现场核查时重点看固定装置"));
-        assertThat(assessor.response().getStatus()).isEqualTo(201);
-
-        // 列表按 projectId + clauseId 过滤可见（ADMIN 默认全部）
-        admin.get("/api/interpret/notes?projectId=" + projectId + "&clauseId=" + clauseId);
-        assertThat((Integer) admin.json("$.total")).isEqualTo(2);
-        assertThat((String) admin.json("$.items[0].clauseId")).isEqualTo(clauseId);
-        assertThat((String) admin.json("$.items[0].projectId")).isEqualTo(projectId);
-        assertThat((Boolean) admin.json("$.items[0].generic")).isFalse();
-        assertThat((String) admin.json("$.items[0].promptVersion")).isEqualTo("f2-interpret@v1");
-        assertThat((String) admin.json("$.items[0].standardVersionId")).isNotBlank();
-
-        // mine=true 只看自己
-        assessor.get("/api/interpret/notes?mine=true");
-        assertThat((Integer) assessor.json("$.total")).isEqualTo(1);
-        String assessorUserId = jdbcTemplate.queryForObject(
-                "SELECT id FROM app_user WHERE username = ?", String.class, ASSESSOR_USERNAME);
-        assertThat((String) assessor.json("$.items[0].createdBy")).isEqualTo(assessorUserId);
-        admin.get("/api/interpret/notes?mine=true");
-        assertThat((Integer) admin.json("$.total")).isEqualTo(1);
-
-        // 详情
-        admin.get("/api/interpret/notes/" + noteId1);
-        assertThat(admin.response().getStatus()).isEqualTo(200);
-        assertThat((String) admin.json("$.noteId")).isEqualTo(noteId1);
-        admin.get("/api/interpret/notes/999999");
-        assertProblem(admin, 404, "SAE-INT-2001");
-
-        // content 校验：空白 / 超 5000 字 → 400 SAE-INT-1001
-        assessor.post("/api/interpret/notes", Map.of("clauseId", clauseId, "content", "   "));
-        assertProblem(assessor, 400, "SAE-INT-1001");
-        assertThat((String) assessor.json("$.fieldErrors[0].field")).isEqualTo("content");
-        assessor.post("/api/interpret/notes", Map.of("clauseId", clauseId, "content", "字".repeat(5001)));
-        assertProblem(assessor, 400, "SAE-INT-1001");
-
-        // 不存在的条款 / 项目 → 404 SAE-INT-2001
-        assessor.post("/api/interpret/notes", Map.of("clauseId", "999999", "content", "内容"));
-        assertProblem(assessor, 404, "SAE-INT-2001");
-        assessor.post("/api/interpret/notes", Map.of("projectId", "999999", "clauseId", clauseId,
-                "content", "内容"));
-        assertProblem(assessor, 404, "SAE-INT-2001");
-
-        // 审计含 INTERPRET_NOTE_CREATED（仅 ADMIN）
-        admin.get("/api/audit-events?eventType=INTERPRET_NOTE_CREATED&pageSize=10");
-        assertThat(admin.response().getStatus()).isEqualTo(200);
-        assertThat((Integer) admin.json("$.total")).isGreaterThanOrEqualTo(2);
-        List<String> types = admin.json("$.items[*].eventType");
-        assertThat(types).allMatch("INTERPRET_NOTE_CREATED"::equals);
-    }
-
-    // ------------------------------------------------------------------ ⑥ AI 调用记录
+    // ------------------------------------------------------------------ ⑤ AI 调用记录
 
     @Test
     void interpretWritesAiCallLogVisibleViaCallsEndpoint() throws Exception {

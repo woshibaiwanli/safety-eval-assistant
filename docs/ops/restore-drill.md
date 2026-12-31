@@ -60,7 +60,7 @@ docker rm -f sae-drill-pg && docker volume rm sae-drill-pgdata sae-drill-files
 | 5 | 上传原件 | 「知识库」打开标准文档、条款锚点/引文正常；文件下载可打开（上传原件从 sae-files 恢复成功） |
 | 6 | 导出件 | 台账 xlsx / 整改 docx 重新导出成功（旧导出件按 TTL 已过期则跳过） |
 | 7 | 任务状态 | `/api/jobs` 无永久 RUNNING 悬挂任务（恢复后 worker 自动回收租约过期任务） |
-| 8 | 向量索引 | 「检索测试」页索引计数完整；如 `kb_chunk_embedding` 随库恢复则无需重建，否则 `POST /api/retrieval/index {all:true}` 重建 |
+| 8 | 向量索引 | 「知识库 → 索引管理」（ADMIN）中索引计数完整；如 `kb_chunk_embedding` 随库恢复则无需重建，否则在弹窗点「重建全部索引」或 `POST /api/retrieval/index {all:true}` 重建 |
 | 9 | RPO/RTO | 记录备份时间点 → 恢复完成时刻：数据缺失 ≤24h、全程 ≤1h |
 
 ## 4. 演练记录（主理人合并后真实执行一次并回填）

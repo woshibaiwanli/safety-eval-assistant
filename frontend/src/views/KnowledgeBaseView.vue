@@ -6,6 +6,7 @@ import EmptyState from '@/components/EmptyState.vue';
 import ErrorPanel from '@/components/ErrorPanel.vue';
 import PageHeader from '@/components/PageHeader.vue';
 import DocumentFormDialog from '@/components/kb/DocumentFormDialog.vue';
+import IndexManageDialog from '@/components/kb/IndexManageDialog.vue';
 import { getErrorMessage } from '@/api/http';
 import { importDemoData } from '@/api/demo';
 import { listDocuments } from '@/api/kb';
@@ -80,6 +81,9 @@ function openDetail(row: StandardDocument): void {
   void router.push({ name: 'document-detail', params: { docId: row.documentId } });
 }
 
+// ---------- 索引管理（ADMIN） ----------
+const indexManageVisible = ref(false);
+
 // ---------- 新建题录 ----------
 const createVisible = ref(false);
 
@@ -134,6 +138,9 @@ onMounted(() => {
     >
       <template #actions>
         <template v-if="isAdmin">
+          <el-button @click="indexManageVisible = true">
+            索引管理
+          </el-button>
           <el-button
             :loading="importing"
             @click="handleImportDemo"
@@ -367,6 +374,10 @@ onMounted(() => {
       v-model="createVisible"
       :document="null"
       @saved="handleCreated"
+    />
+    <IndexManageDialog
+      v-if="isAdmin"
+      v-model="indexManageVisible"
     />
   </div>
 </template>

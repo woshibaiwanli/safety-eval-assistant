@@ -47,7 +47,7 @@ import {
   splitNormalizedSegments,
   type FollowupFormValue,
 } from '@/utils/issue';
-import { formatEffectStatus, effectStatusTagType } from '@/utils/retrieval';
+import { formatEffectStatus, effectStatusTagType } from '@/utils/kb';
 
 const route = useRoute();
 const router = useRouter();
@@ -996,7 +996,7 @@ onMounted(async () => {
             >
               <el-input
                 v-model="clauseIdInput"
-                placeholder="粘贴 clauseId（或从标准匹配带入）"
+                placeholder="粘贴条款 ID（clauseId）"
                 style="width: 260px"
               />
               <el-button

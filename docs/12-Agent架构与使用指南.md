@@ -1,4 +1,4 @@
-# Agent 架构与使用指南（v1.1.0）
+# Agent 架构与使用指南（v1.2.0）
 
 > 面向第一次接触本仓库的开发者：读完这一篇，你能知道**项目由哪些模块组成、Agent 怎么跑、配置怎么改、怎么验证**。
 > 相关文档：总览见 [`README.md`](../README.md)，业务口径见 [`docs/02-需求规格说明-v1.0.md`](02-需求规格说明-v1.0.md)，部署见 [`docs/ops/部署运行手册.md`](ops/部署运行手册.md)。
@@ -6,7 +6,8 @@
 ## 1. 一句话理解这个项目
 
 安全评估助手 = **“有依据”的安全标准助手**：查标准（检索/解读）→ 写问题（追问补齐）→ 算扣分（确定性规则引擎）→ 入台账（人工确认）→ 出整改（docx）。
-v1.1.0 把 AI 能力升级为 **Agent**：一个统一的智能助手入口（`/agent`），由大模型自主完成 **思考 → 选工具 → 观察 → 再思考** 的 ReAct 循环，可调用知识库检索、条款解读、规则查询、台账统计四个真实工具，并把**会话记忆与执行状态全部落 PostgreSQL**。
+v1.1.0 把 AI 能力升级为 **Agent**：由大模型自主完成 **思考 → 选工具 → 观察 → 再思考** 的 ReAct 循环，可调用知识库检索、条款解读、规则查询、台账统计四个真实工具，并把**会话记忆与执行状态全部落 PostgreSQL**。
+v1.2.0 进一步**以 Agent 为统一对话入口**：登录后默认进入 `/agent` 智能工作台（真实业务概览 + 业务办理快捷入口 + 对话）；原先独立的标准匹配 `/match`、条款解读 `/interpret`、检索测试 `/kb/retrieval-test` 页面已下线并由 Agent 与知识库页「索引管理」承接（旧地址自动重定向）；Agent 做不了的业务（问题单、复核台账、批量整改、知识库、规则库、项目、系统管理）保留为独立模块。
 
 三条不可突破的红线（所有模块共同遵守）：
 1. **AI 只做“理解、解释、组织文字”**；扣分/等级/时限只由确定性规则引擎算；
@@ -41,9 +42,11 @@ safety-eval-assistant/
 └── frontend/                   # Vue 3 + Vite + Element Plus + Pinia
     ├── Dockerfile / nginx.conf
     └── src/
-        ├── views/AgentView.vue # ★ 智能助手对话页（/agent）
+        ├── views/AgentView.vue          # ★ 智能工作台（/agent：Agent 对话 + 业务概览 + 模块快捷入口）
+        ├── views/SystemAdminView.vue    # ★ 系统管理（/admin：用户管理 / AI 调用记录 / 审计日志，ADMIN）
         ├── components/agent/AgentRunSteps.vue # ReAct 步骤展示
-        ├── api/  types/  utils/             # 按领域拆分（agent.ts / retrieval.ts / issue.ts …）
+        ├── components/kb/IndexManageDialog.vue # 知识库索引管理弹窗（状态 + 重建全部索引）
+        ├── api/  types/  utils/             # 按领域拆分（agent.ts / system.ts / kb.ts / issue.ts …）
         └── router/  layouts/  stores/
 ```
 
@@ -53,8 +56,22 @@ safety-eval-assistant/
 |---|---|---|
 | 后端启动 | `backend/.../SaeApplication.java` | 唯一 Spring Boot 入口；启动时自动跑 Flyway 迁移、恢复中断的 Agent 运行、打印 AI 配置摘要 |
 | Agent 对话 API | `POST /api/agent/chat`（`agent/api/AgentController.java`） | 唯一 Agent 入口：发消息 → 202 返回 `{sessionId, runId}` → 轮询 `GET /api/agent/runs/{runId}` |
-| 前端对话页 | `frontend/src/views/AgentView.vue`（路由 `/agent`，菜单「智能助手」） | 会话列表 + 消息流 + ReAct 步骤折叠面板 + 工具清单 + 取消/错误态 |
+| 前端统一工作台 | `frontend/src/views/AgentView.vue`（路由 `/agent`，默认首页，菜单「智能助手」） | 工作台首页（问候 + 真实 KPI + 模块快捷入口 + 示例问题）+ 会话列表 + 消息流 + ReAct 步骤折叠面板 + 工具清单 + 取消/错误态 |
 | 统一模型配置 | `backend/.../application.yml` 的 `sae.ai.profiles` + `sae.ai.chat-profile` | 换模型/换供应商只改配置，不改代码 |
+
+## 2.1 统一入口与模块边界（v1.2.0）
+
+| 能力 | 入口 | 说明 |
+|---|---|---|
+| 标准检索（F1） | Agent 页对话（`kb_search`） | 原 `/match` 页下线；`POST /api/retrieval/search` 作为系统 API 保留（Agent 端口与黄金集评测使用） |
+| 条款解读（F2） | Agent 页对话（`clause_interpret`） | 原 `/interpret` 页下线；提示词要求按「要求点 / 核查清单 / 高频问题 / 关联评分规则」分点呈现；`POST /api/ai/clause-interpret` 作为系统 API 保留 |
+| 规则查询 | Agent 页对话（`rule_lookup`） | 规则库管理 `/rules` 仍为 ADMIN 独立模块 |
+| 台账统计问答 | Agent 页对话（`ledger_stats`） | 台账列表/导出仍在 `/ledger` |
+| 业务办理（Agent 不做写操作） | `/issues`、`/ledger`、`/remediations/batch`、`/kb`、`/rules`、`/projects` | 从工作台快捷卡片或顶部导航进入 |
+| 索引状态/重建 | `/kb` →「索引管理」弹窗（ADMIN） | 原 `/kb/retrieval-test` 下线 |
+| 用户/AI 调用/审计 | `/admin`（ADMIN） | 新增「系统管理」 |
+
+旧地址重定向：`/`、`/workbench`、`/match`、`/interpret` → `/agent`；`/kb/retrieval-test` → `/kb`。完整清理清单见 [`docs/13-M9清理与生产化记录.md`](13-M9清理与生产化记录.md)。
 
 ## 3. 后端模块职责（每个模块统一按 `api / app / domain / infra` 四层组织）
 
@@ -70,8 +87,8 @@ safety-eval-assistant/
 | `rule` | 评分规则 CRUD/发布/Excel 导入、**确定性规则引擎**（FIXED/RANGE/STEP） | `scoring_rule` |
 | `demo` | 合成演示数据一键幂等导入（导入后自动提交 `KB_INDEX`） | — |
 | `ai` | **模型网关**：统一模型档案、STUB/OpenAI 兼容适配、预算/缓存/降级、`ai_call_log`、`GET /api/ai/calls` | `ai_call_log` |
-| `retrieval` | F1 混合检索（关键词+pgvector+RRF）、证据阈值拒答、重排降级、`KB_INDEX` 索引任务、检索反馈 | `retrieval_log`、`retrieval_feedback` |
-| `interpret` | F2 条款解读（七区块结构化输出、引用子串校验、通用版提示）与解读笔记 | `interpret_note` |
+| `retrieval` | F1 混合检索（关键词+pgvector+RRF）、证据阈值拒答、重排降级、`KB_INDEX` 索引任务、索引状态；**v1.2.0 起反馈接口与检索测试接口已下线**（`retrieval_feedback` 表保留历史数据） | `retrieval_log` |
+| `interpret` | F2 条款解读（结构化输出、引用子串校验、通用版提示）；**v1.2.0 起仅保留 `POST /api/ai/clause-interpret`**，笔记接口已下线（`interpret_note` 表保留历史数据） | — |
 | `issue` | F3 问题单状态机、六要素抽取、追问表单、规范化、人工复核、确认入台账、驳回/作废/复制/时间轴 | `issue`、`issue_ledger` |
 | `ledger` | 复核台账列表/统计/xlsx 导出（公式注入防护） | （读 `issue_ledger`） |
 | `remediation` | F4-1 单条整改（docx 导出、版本化）与 F4-2 批量整改（`REMEDIATION_BATCH` 任务、错误报告） | `remediation`、`remediation_version` |
@@ -236,5 +253,5 @@ SAE_SMOKE_PASSWORD=<管理员密码> node scripts/agent-smoke.mjs
 2. **工具结果取舍**：为避免提示词过长，工具结果做了截断/列表收缩（见 §4.3），极长解读会裁剪部分条目。
 3. **进程内护栏**：`daily-call-limit`/`daily-token-budget` 为单实例语义（多实例不共享）。
 4. **会话不删除**：当前仅支持新建/查看，未提供会话删除与重命名接口。
-5. **无浏览器 E2E**：前端由 Vitest 239 用例 + 类型检查 + 构建 + 真机接口冒烟保障。
+5. **无浏览器 E2E**：前端由 Vitest 214 用例 + 类型检查 + 构建 + 真机接口冒烟保障。
 6. **演示数据为合成内容**：全部标准/条款/规则/企业档案自拟，不代表真实法规。

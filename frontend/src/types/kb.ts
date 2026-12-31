@@ -171,6 +171,25 @@ export interface ApplyTagsResult {
   updated: number;
 }
 
+/** GET /api/retrieval/status（ADMIN）：索引状态概览 */
+export interface IndexStatus {
+  aiMode: string;
+  embeddingModelId: string;
+  chatModelId: string;
+  documents: number;
+  versions: number;
+  clauses: number;
+  chunks: number;
+  indexedChunks: number;
+  glossaryTerms: number;
+}
+
+/** POST /api/retrieval/index 请求体：指定版本或全部（缺省等同 all=true） */
+export interface IndexRequestPayload {
+  versionId?: string;
+  all?: boolean;
+}
+
 /** 文件元数据（POST /api/files 与 GET /api/files/{id}） */
 export interface FileMeta {
   fileId: string;

@@ -125,7 +125,7 @@ const createVisible = ref(false);
 const creating = ref(false);
 const createForm = reactive({ projectId: '', inputText: '' });
 const createError = ref('');
-/** 从 MatchView 带入的条款 ID（创建成功后先挂用再跳详情） */
+/** 随 URL query 带入的条款 ID（创建成功后先挂用再跳详情） */
 const carriedClauseId = ref('');
 
 function openCreateDialog(): void {
@@ -175,7 +175,7 @@ async function submitCreate(): Promise<void> {
 }
 
 onMounted(() => {
-  // URL query 预选：?clauseId=&projectId=（来自 MatchView「带入问题单」）
+  // URL query 预选：?clauseId=&projectId=
   const queryClauseId = typeof route.query.clauseId === 'string' ? route.query.clauseId : '';
   const queryProjectId = typeof route.query.projectId === 'string' ? route.query.projectId : '';
   if (queryClauseId || queryProjectId) {
@@ -424,7 +424,7 @@ onMounted(() => {
             size="small"
             type="success"
           >
-            将挂用条款 #{{ carriedClauseId }}（来自标准匹配）
+            将挂用条款 #{{ carriedClauseId }}
           </el-tag>
         </el-form-item>
         <el-form-item

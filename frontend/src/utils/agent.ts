@@ -222,6 +222,43 @@ export function validateAgentMessage(text: string | null | undefined): string | 
   return null;
 }
 
+// ---------- 工作台首页：数字与日期格式化 ----------
+
+/** 数量千分位格式化；空值/非法值返回占位符 — */
+export function formatCount(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '—';
+  }
+  return Math.round(value).toLocaleString('zh-CN');
+}
+
+/** 扣分值格式化：四舍五入保留 0–2 位小数（去掉末尾 0），空值/非法值返回 — */
+export function formatPoints(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '—';
+  }
+  const rounded = Math.round(value * 100) / 100;
+  return rounded.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+}
+
+/** 按时段问候：05–11 上午好，12–17 下午好，其余晚上好 */
+export function greetingByHour(hour: number): string {
+  if (hour >= 5 && hour < 12) {
+    return '上午好';
+  }
+  if (hour >= 12 && hour < 18) {
+    return '下午好';
+  }
+  return '晚上好';
+}
+
+const WEEKDAY_LABELS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+/** 当天日期标签：2026年12月31日 星期四 */
+export function formatDateWithWeekday(date: Date): string {
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${WEEKDAY_LABELS[date.getDay()]}`;
+}
+
 /** 示例快捷问题（点击填入输入框） */
 export const AGENT_EXAMPLE_QUESTIONS: string[] = [
   '机舱灭火器压力表超压该怎么办？',
