@@ -87,6 +87,13 @@ const router = createRouter({
           meta: { title: '评分规则库', roles: ['ADMIN'] },
         },
         {
+          path: 'admin',
+          name: 'system-admin',
+          component: () => import('@/views/SystemAdminView.vue'),
+          // 系统管理（用户管理 / AI 调用记录 / 审计日志）仅 ADMIN 可进；ASSESSOR 访问由全局守卫重定向到 /403
+          meta: { title: '系统管理', roles: ['ADMIN'] },
+        },
+        {
           path: 'issues',
           name: 'issues',
           component: () => import('@/views/IssueWorkbenchView.vue'),

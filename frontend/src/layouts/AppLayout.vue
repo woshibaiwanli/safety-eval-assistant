@@ -59,6 +59,11 @@ const navItems = computed<NavItem[]>(() => {
       label: '规则库',
       icon: 'M5 4.5h14v15H5v-15Zm3.5 4.5h7m-7 3.5h7m-7 3.5h3',
     });
+    items.push({
+      path: '/admin',
+      label: '系统管理',
+      icon: 'M12 3.5 19.5 6v5.2c0 4.2-3 7.1-7.5 9.3-4.5-2.2-7.5-5.1-7.5-9.3V6L12 3.5Zm-2.8 8.7 2 2 4.2-4.3',
+    });
   }
   return items;
 });
@@ -87,6 +92,9 @@ const activeNav = computed(() => {
   }
   if (path.startsWith('/rules')) {
     return '/rules';
+  }
+  if (path.startsWith('/admin')) {
+    return '/admin';
   }
   return path;
 });
