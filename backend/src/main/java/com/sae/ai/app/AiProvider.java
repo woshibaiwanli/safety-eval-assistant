@@ -1,5 +1,7 @@
 package com.sae.ai.app;
 
+import com.sae.ai.api.AgentChatCommand;
+import com.sae.ai.api.AgentChatResult;
 import com.sae.ai.api.EmbedCommand;
 import com.sae.ai.api.EmbedResult;
 import com.sae.ai.api.F1RerankCommand;
@@ -41,4 +43,7 @@ public interface AiProvider {
 
     /** F4-1 单条整改生成；失败抛 {@code AiUnavailableException}（由调用方转成 succeeded=false 并留痕）。 */
     F4RemediateResult remediateF4(F4RemediateCommand command);
+
+    /** Agent 多轮 JSON 对话（M8）；失败抛 {@code AiUnavailableException}（由调用方转成 succeeded=false 并留痕）。 */
+    AgentChatResult agentChat(AgentChatCommand command);
 }

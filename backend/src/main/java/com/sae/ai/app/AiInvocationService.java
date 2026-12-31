@@ -2,11 +2,14 @@ package com.sae.ai.app;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.sae.ai.api.AgentChatCommand;
+import com.sae.ai.api.AgentChatResult;
 import com.sae.ai.api.AiDegradeReason;
 import com.sae.ai.api.AiGateway;
 import com.sae.ai.api.AiPurpose;
 import com.sae.ai.api.AiUnavailableException;
 import com.sae.ai.api.AiWarning;
+import com.sae.ai.api.ChatTurn;
 import com.sae.ai.api.EmbedCommand;
 import com.sae.ai.api.EmbedResult;
 import com.sae.ai.api.F1RerankCommand;
@@ -66,6 +69,11 @@ public class AiInvocationService implements AiGateway {
     private static final int MESSAGE_MAX_CHARS = 500;
     private static final String TRACE_ID_MDC_KEY = "traceId";
     private static final String INJECTION_WARNING_MESSAGE = "输入或输出包含疑似指令注入内容，已按数据处理";
+    /** Agent 对话（M8）：ai_call_log 的 prompt_key / prompt_version 固定口径。 */
+    private static final String AGENT_REACT_PROMPT_KEY = "agent-react";
+    private static final String AGENT_REACT_PROMPT_VERSION = "agent-react@v1";
+    /** Agent 对话单次消息条数上限（system + 历史 + 观察）。 */
+    private static final int AGENT_CHAT_MAX_MESSAGES = 30;
 
     private final AiProvider provider;
     private final AiProperties props;
@@ -746,6 +754,133 @@ public class AiInvocationService implements AiGateway {
                 .append(nvl(c.ruleSummary())).append('|').append(nvl(c.profileSummary())).append('|')
                 .append(nvl(c.severity()));
         return sha256Hex(sb.toString());
+    }
+
+    // ------------------------------------------------------------------ agentChat（M8）
+
+    /**
+     * Agent ReAct 循环的多轮 JSON 对话：不缓存（对话有状态）；预算护栏同前；对最后一条 user 消息做注入扫描
+     * （命中加 INJECTION_SUSPECTED 告警但不阻断）；成功/失败都写 ai_call_log（purpose=AGENT_CHAT、
+     * prompt_key=agent-react、prompt_version=agent-react@v1）；失败不抛异常，返回 succeeded=false + degradeReason。
+     * messages 为空 / 超过 30 条 / 任一 content 空白 → IllegalArgumentException。
+     */
+    @Override
+    public AgentChatResult agentChat(AgentChatCommand command) {
+        if (command == null) {
+            throw new IllegalArgumentException("AgentChatCommand 不能为空");
+        }
+        List<ChatTurn> messages = command.messages();
+        if (messages == null || messages.isEmpty()) {
+            throw new IllegalArgumentException("对话消息不能为空");
+        }
+        if (messages.size() > AGENT_CHAT_MAX_MESSAGES) {
+            throw new IllegalArgumentException("对话消息条数不能超过 " + AGENT_CHAT_MAX_MESSAGES
+                    + " 条，实际 " + messages.size());
+        }
+        for (ChatTurn turn : messages) {
+            if (turn == null || turn.content() == null || turn.content().isBlank()) {
+                throw new IllegalArgumentException("对话消息内容不能为空");
+            }
+        }
+        String modelId = provider.chatModelId();
+        String promptKey = AGENT_REACT_PROMPT_KEY;
+        String promptVersion = AGENT_REACT_PROMPT_VERSION;
+        long startNanos = System.nanoTime();
+        String lastUser = lastUserContent(messages);
+        String requestExcerpt = clip(lastUser, EXCERPT_MAX_CHARS);
+        String requestHash = sha256Hex(requestExcerpt);
+
+        // 1) 预算护栏：超限不抛出，转成降级结果 + FAILED 日志
+        try {
+            checkBudget();
+        } catch (AiUnavailableException ex) {
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.AGENT_CHAT, command.actorId(), modelId, promptKey, promptVersion,
+                    "FAILED", requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    command.refType(), command.refId(), errorCode(ex.reason()), errorMessage(ex));
+            return failedAgentChat(aiCallId, modelId, ex.reason(), durationMs);
+        }
+
+        // 2) 调用 provider：任何异常都降级为 succeeded=false（不向调用方抛）
+        AgentChatResult raw;
+        try {
+            raw = provider.agentChat(command);
+        } catch (AiUnavailableException ex) {
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.AGENT_CHAT, command.actorId(), modelId, promptKey, promptVersion,
+                    statusFor(ex.reason()), requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    command.refType(), command.refId(), errorCode(ex.reason()), errorMessage(ex));
+            return failedAgentChat(aiCallId, modelId, ex.reason(), durationMs);
+        } catch (RuntimeException ex) {
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            AiDegradeReason reason = AiDegradeReason.AI_OUTPUT_INVALID;
+            String aiCallId = writeLog(AiPurpose.AGENT_CHAT, command.actorId(), modelId, promptKey, promptVersion,
+                    "FAILED", requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    command.refType(), command.refId(), errorCode(reason), "AI 处理异常（" + reason.name() + "）");
+            return failedAgentChat(aiCallId, modelId, reason, durationMs);
+        }
+        if (raw == null || !raw.succeeded() || raw.content() == null || raw.content().isBlank()) {
+            AiDegradeReason reason = raw != null && raw.succeeded()
+                    ? AiDegradeReason.AI_OUTPUT_INVALID
+                    : parseDegradeReason(raw == null ? null : raw.degradeReason());
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.AGENT_CHAT, command.actorId(), modelId, promptKey, promptVersion,
+                    statusFor(reason), requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    command.refType(), command.refId(), errorCode(reason), "模型未返回有效结果（" + reason.name() + "）");
+            return failedAgentChat(aiCallId, modelId, reason, durationMs);
+        }
+
+        // 3) 成功：最后一条 user 消息注入扫描 + 日志 + 回填 aiCallId（不缓存）
+        int promptTokens = Math.max(0, raw.promptTokens());
+        int completionTokens = Math.max(0, raw.completionTokens());
+        recordCallUsage(promptTokens + completionTokens);
+        long durationMs = raw.durationMs() > 0 ? raw.durationMs() : elapsedMs(startNanos);
+        List<AiWarning> warnings = new ArrayList<>();
+        if (InjectionScanner.suspicious(lastUser)) {
+            warnings.add(new AiWarning("INJECTION_SUSPECTED", INJECTION_WARNING_MESSAGE));
+        }
+        String finalModelId = isBlank(raw.modelId()) ? modelId : raw.modelId();
+        String confidence = isBlank(raw.confidence()) ? "MEDIUM" : raw.confidence();
+        String content = raw.content();
+        String aiCallId = writeLog(AiPurpose.AGENT_CHAT, command.actorId(), finalModelId, promptKey, promptVersion,
+                "SUCCEEDED", requestHash, requestExcerpt, clip(content, EXCERPT_MAX_CHARS),
+                promptTokens, completionTokens, promptTokens + completionTokens, durationMs, false,
+                command.refType(), command.refId(), null, null);
+        return new AgentChatResult(true, aiCallId, finalModelId, content, confidence, List.copyOf(warnings), null,
+                promptTokens, completionTokens, durationMs);
+    }
+
+    private static AgentChatResult failedAgentChat(String aiCallId, String modelId, AiDegradeReason reason,
+                                                   long durationMs) {
+        return new AgentChatResult(false, aiCallId, modelId, null, "LOW", List.of(),
+                reason == null ? AiDegradeReason.AI_OUTPUT_INVALID.name() : reason.name(), 0, 0, durationMs);
+    }
+
+    /** 最后一条 user 消息内容（无 user 消息时退回最后一条消息内容），用于日志摘要与注入扫描。 */
+    private static String lastUserContent(List<ChatTurn> messages) {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            ChatTurn turn = messages.get(i);
+            String role = turn == null || turn.role() == null ? "" : turn.role().trim();
+            if ("user".equalsIgnoreCase(role)) {
+                return turn.content() == null ? "" : turn.content();
+            }
+        }
+        ChatTurn last = messages.get(messages.size() - 1);
+        return last == null || last.content() == null ? "" : last.content();
+    }
+
+    private static AiDegradeReason parseDegradeReason(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return AiDegradeReason.AI_OUTPUT_INVALID;
+        }
+        try {
+            return AiDegradeReason.valueOf(raw.trim());
+        } catch (IllegalArgumentException ex) {
+            return AiDegradeReason.AI_OUTPUT_INVALID;
+        }
     }
 
     // ------------------------------------------------------------------ recordSkipped
