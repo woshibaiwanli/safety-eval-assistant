@@ -117,6 +117,13 @@ const router = createRouter({
           meta: { title: '复核台账' },
         },
         {
+          path: 'remediations/batch',
+          name: 'remediation-batch',
+          component: () => import('@/views/RemediationBatchView.vue'),
+          // 批量整改（F4-2）：登录即可，必须放在 remediations/:id 之前
+          meta: { title: '批量整改' },
+        },
+        {
           path: 'remediations/:id',
           name: 'remediation-detail',
           component: () => import('@/views/RemediationDetailView.vue'),

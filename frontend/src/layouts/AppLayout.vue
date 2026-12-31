@@ -21,6 +21,7 @@ const navItems = computed(() => {
     { path: '/interpret', label: '条款解读' },
     { path: '/issues', label: '问题单' },
     { path: '/ledger', label: '复核台账' },
+    { path: '/remediations/batch', label: '批量整改' },
     { path: '/kb', label: '知识库' },
   ];
   if (auth.hasRole('ADMIN')) {
@@ -50,7 +51,10 @@ const activeNav = computed(() => {
   if (path.startsWith('/interpret')) {
     return '/interpret';
   }
-  // 问题单详情/整改方案均归入「问题单」高亮
+  // 问题单详情/整改方案均归入「问题单」高亮（批量整改页有自己的菜单项，优先匹配）
+  if (path.startsWith('/remediations/batch')) {
+    return '/remediations/batch';
+  }
   if (path.startsWith('/issues') || path.startsWith('/remediations')) {
     return '/issues';
   }

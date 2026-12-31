@@ -68,3 +68,49 @@ export const MEASURE_BLOCK_TITLES: Record<MeasureBlockKey, string> = {
 export function defaultRemediationExportFileName(issueId: string, version: number | null | undefined): string {
   return `整改方案-${issueId || '未知'}-v${version ?? 1}.docx`;
 }
+
+// ---------- M6 批量整改 ----------
+
+/** 批量预览行状态：OK=可处理、ERROR=错误、SKIP=跳过 */
+const BATCH_ROW_STATUS_MAP: Record<string, { label: string; type: TagType }> = {
+  OK: { label: '可处理', type: 'success' },
+  ERROR: { label: '错误', type: 'danger' },
+  SKIP: { label: '跳过', type: 'warning' },
+};
+
+/** 批量行状态中文文案（未知状态原样返回） */
+export function formatBatchRowStatus(status: string | null | undefined): string {
+  if (!status) {
+    return '—';
+  }
+  return BATCH_ROW_STATUS_MAP[status]?.label ?? status;
+}
+
+/** 批量行状态徽标颜色 */
+export function batchRowStatusTagType(status: string | null | undefined): TagType {
+  if (!status) {
+    return 'info';
+  }
+  return BATCH_ROW_STATUS_MAP[status]?.type ?? 'info';
+}
+
+/** 批量预览行错误原因拼接（多条用分号连接） */
+export function formatBatchRowErrors(errors: { column: string; reason: string }[] | null | undefined): string {
+  if (!errors || errors.length === 0) {
+    return '—';
+  }
+  return errors.map((item) => `${item.column}：${item.reason}`).join('；');
+}
+
+/** 错误报告下载文件名兜底：批量整改错误报告-<jobId>.xlsx */
+export function defaultBatchErrorReportFileName(jobId: string): string {
+  return `批量整改错误报告-${jobId || '未知'}.xlsx`;
+}
+
+/** 结果导出下载文件名兜底：批量整改结果-<jobId>.xlsx */
+export function defaultBatchResultExportFileName(jobId: string): string {
+  return `批量整改结果-${jobId || '未知'}.xlsx`;
+}
+
+/** Excel 模板下载文件名兜底 */
+export const BATCH_TEMPLATE_FILE_NAME = '批量整改导入模板.xlsx';
