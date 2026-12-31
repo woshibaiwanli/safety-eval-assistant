@@ -49,6 +49,7 @@ const activeNav = computed(() => {
   }
   if (path.startsWith('/interpret')) {
     return '/interpret';
+  }
   // 问题单详情/整改方案均归入「问题单」高亮
   if (path.startsWith('/issues') || path.startsWith('/remediations')) {
     return '/issues';

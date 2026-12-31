@@ -254,6 +254,8 @@ function handleFeedbackSubmitted(payload: { clauseId: string }): void {
 // ---------- 解读入口（M4）：带 clauseId 跳转条款解读页 ----------
 function goInterpret(item: SearchItem): void {
   void router.push({ path: '/interpret', query: { clauseId: item.clauseId } });
+}
+
 // ---------- 带入问题单（F3，M5）：携带条款与项目跳转问题单工作台 ----------
 function bringToIssue(item: SearchItem): void {
   void router.push({
