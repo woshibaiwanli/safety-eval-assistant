@@ -16,6 +16,7 @@ const meta = useMetaStore();
 const navItems = computed(() => {
   const items = [
     { path: '/workbench', label: '工作台' },
+    { path: '/agent', label: '智能助手' },
     { path: '/projects', label: '项目' },
     { path: '/match', label: '标准匹配' },
     { path: '/interpret', label: '条款解读' },
@@ -33,6 +34,9 @@ const navItems = computed(() => {
 
 const activeNav = computed(() => {
   const path = route.path;
+  if (path.startsWith('/agent')) {
+    return '/agent';
+  }
   if (path.startsWith('/projects')) {
     return '/projects';
   }
