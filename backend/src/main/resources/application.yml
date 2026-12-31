@@ -136,12 +136,21 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # M7 加固：只暴露 health/info/metrics；env/beans/loggers 等其余端点一律不暴露
+        include: health,info,metrics
   endpoint:
     health:
       show-details: when-authorized
       probes:
+        # 暴露 /actuator/health/readiness 与 /actuator/health/liveness（容器 HEALTHCHECK 与编排探针用）
         enabled: true
+      group:
+        # readiness：数据库连通 + 磁盘水位（文件上传依赖磁盘；全库无自定义 HealthIndicator，无需并入）
+        readiness:
+          include: readinessState,db,diskSpace
+        # liveness：仅进程存活（ping），不检查外部依赖，避免数据库抖动误杀容器
+        liveness:
+          include: livenessState
 
 springdoc:
   api-docs:

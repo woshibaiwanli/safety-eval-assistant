@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 待发布（主理人合并时定稿日期）
+
+> M7 质量加固、部署与验收发布。本条目为骨架，主理人合并/打标 `v1.0.0` 时定稿（补齐实测结果与发布物）。
+
+### 新增
+
+- **容器化一键部署**：`backend/Dockerfile`（多阶段 maven:3.9-eclipse-temurin-21 构建 → eclipse-temurin:21-jre 运行；非 root 用户；`JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75`；HEALTHCHECK 打 `/actuator/health/readiness`）；`frontend/Dockerfile`（node:22-alpine 构建生产包 → nginx:1.27-alpine）；`frontend/nginx.conf`（`/api/` 反代 `backend:8080` 带 `X-Forwarded-*`、SPA fallback、gzip、静态资源 immutable 缓存、nosniff/X-Frame-Options DENY/Referrer-Policy；**不**反代 `/actuator` 与 swagger）；`compose.yaml` 新增 `backend`/`frontend` 服务与 `sae-files` 文件卷（postgres 与 `sae-pgdata` 兼容不变；backend 默认不对宿主机暴露端口）。
+- **actuator 加固**：`application.yml` 暴露收窄为 `health,info,metrics`；探针组 readiness（`readinessState,db,diskSpace`）/ liveness（`livenessState`）。
+- **部署文档**：`docs/ops/部署运行手册.md`（前置/一键部署/初始化/升级/日志排错/停止与数据保留）；`docs/ops/restore-drill.md`（备份与恢复演练步骤 + 验证清单 + 演练记录回填表）；`docs/11-M7验收记录.md`（AC-14…AC-17 映射与 UAT 走查清单骨架，主理人回填实测）；README 新增「Docker 一键部署」小节。
+- **加固复核**（结论见 `docs/11-M7验收记录.md` §4）：日志脱敏（无密码/Key/Cookie 落日志）、Nginx 安全响应头、RFC 5987 导出文件名、文件卷持久化、Flyway 容器自动迁移。
+
+### 验证
+
+- 镜像构建、compose config、后端回归结果由主理人合并时回填（backend-ops 本地预验证已通过）。
+
 ## [0.6.0-m6] - 2026-12-31
 
 ### 新增

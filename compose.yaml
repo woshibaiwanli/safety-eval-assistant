@@ -1,11 +1,22 @@
-# 本地开发依赖（M1 起）：PostgreSQL 16 + pgvector。
-# 后端与前端在宿主机直接运行（./mvnw spring-boot:run / npm run dev），只有数据库跑在容器里。
-# 后端 / Nginx 的镜像与 compose 服务在 M6 补齐（见 docs/00-项目规划.md 10.2）。
-# 用法：docker compose up -d postgres   （Ctrl+C 不会停容器；停止用 docker compose stop）
+# 安全评估助手 Docker Compose 编排（M7 一键部署）
+#
+# 两种用法：
+# 1) 一键部署（容器化跑完整三件套）：
+#      cp .env.example .env   # 填好 SAE_ADMIN_USERNAME / SAE_ADMIN_INITIAL_PASSWORD
+#      docker compose up -d --build
+#    打开 http://localhost（Nginx 80），Flyway 自动建表，首次启动创建初始管理员。
+# 2) 仅本地开发（后端/前端在宿主机直接 ./mvnw spring-boot:run / npm run dev）：
+#      docker compose up -d postgres
+#    只起数据库；停止用 docker compose stop postgres。
+#
+# 数据持久化：sae-pgdata（PostgreSQL 数据）与 sae-files（上传/导出文件）两个具名卷；
+# docker compose down 不会删除卷。彻底清空数据用 docker compose down -v（不可逆，先做备份，
+# 备份与恢复见 docs/ops/restore-drill.md）。
 
 name: safety-eval-assistant
 
 services:
+  # 数据库：PostgreSQL 16 + pgvector（表结构与种子数据全部由 Flyway 管理，无额外初始化脚本）
   postgres:
     image: pgvector/pgvector:pg16
     container_name: sae-postgres
@@ -14,7 +25,6 @@ services:
       POSTGRES_DB: ${SAE_DB_NAME:-sae}
       POSTGRES_USER: ${SAE_DB_USERNAME:-sae}
       POSTGRES_PASSWORD: ${SAE_DB_PASSWORD:-sae}
-      # 不加载额外初始化脚本：表结构与种子全部由 Flyway 管理（V1… + db/demo）
       TZ: Asia/Shanghai
     ports:
       # 只绑定本机回环，不对局域网暴露数据库
@@ -27,5 +37,39 @@ services:
       timeout: 3s
       retries: 20
 
+  # 后端：Spring Boot（Flyway 自动建表；首次启动且无用户时创建初始管理员）
+  backend:
+    build: ./backend
+    container_name: sae-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # 数据库主机用 compose 服务域名 postgres（覆盖 .env 中可能存在的 localhost）
+      SAE_DB_HOST: postgres
+      # 文件存储指向容器内持久卷（compose 下方挂载 sae-files:/app/files）
+      SAE_FILE_STORAGE_ROOT: /app/files
+      TZ: Asia/Shanghai
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - sae-files:/app/files
+    # 端口默认不对宿主机暴露：浏览器流量全部经前端 Nginx 反代（前端 80 → /api → backend:8080），
+    # /actuator 与 swagger 也不会暴露到公网。
+    # 仅本地调试时（如接口冒烟/直连后端）取消下一行注释——只绑定回环，不对局域网暴露：
+    # - "127.0.0.1:8080:8080"
+
+  # 前端：Nginx 托管静态资源 + /api 反代后端（唯一对外入口）
+  frontend:
+    build: ./frontend
+    container_name: sae-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
 volumes:
   sae-pgdata:
+  sae-files:
