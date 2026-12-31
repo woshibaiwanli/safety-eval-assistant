@@ -143,6 +143,12 @@ class RemediationBatchIT extends IssueItSupport {
                 }
 
                 @Override
+                public com.sae.ai.api.AgentChatResult agentChat(com.sae.ai.api.AgentChatCommand command) {
+                    // 批量整改用例不涉及 Agent 对话：直接委托真实网关
+                    return delegate.agentChat(command);
+                }
+
+                @Override
                 public String recordSkipped(AiPurpose purpose, Long actorId, String requestExcerpt, String reason) {
                     return delegate.recordSkipped(purpose, actorId, requestExcerpt, reason);
                 }

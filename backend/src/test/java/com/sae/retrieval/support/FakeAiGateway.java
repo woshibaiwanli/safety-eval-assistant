@@ -1,5 +1,7 @@
 package com.sae.retrieval.support;
 
+import com.sae.ai.api.AgentChatCommand;
+import com.sae.ai.api.AgentChatResult;
 import com.sae.ai.api.AiDegradeReason;
 import com.sae.ai.api.AiGateway;
 import com.sae.ai.api.AiPurpose;
@@ -256,6 +258,16 @@ public class FakeAiGateway implements AiGateway {
     public F2InterpretResult interpretF2(F2InterpretCommand command) {
         return new F2InterpretResult(false, null, "f2-interpret", "f2-interpret@v1", CHAT_MODEL,
                 null, "LOW", List.of(), "AI_NOT_CONFIGURED", 0, 0, 0L, false);
+    }
+
+    /**
+     * Agent 对话（M8）：测试假网关不执行模型对话（retrieval 测试不会调用它）；返回 succeeded=false +
+     * degradeReason="AI_NOT_CONFIGURED" 的合法 record（aiCallId 为 null），仅保证 AiGateway 契约编译与上下文完整。
+     */
+    @Override
+    public AgentChatResult agentChat(AgentChatCommand command) {
+        return new AgentChatResult(false, null, CHAT_MODEL, null, "LOW", List.of(),
+                AiDegradeReason.AI_NOT_CONFIGURED.name(), 0, 0, 0L);
     }
 
     @Override

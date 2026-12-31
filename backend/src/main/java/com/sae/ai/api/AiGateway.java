@@ -54,6 +54,14 @@ public interface AiGateway {
      */
     F4RemediateResult remediateF4(F4RemediateCommand command);
 
+    /**
+     * Agent ReAct 循环的多轮 JSON 对话（M8；不缓存，对话有状态）。预算护栏同其它方法；
+     * 对最后一条 user 消息做注入扫描（命中加 INJECTION_SUSPECTED 告警但不阻断）；
+     * 任何模型侧失败都不抛异常，而是返回 succeeded=false + degradeReason；写 ai_call_log（purpose=AGENT_CHAT）。
+     * messages 为空 / 超过 30 条 / 任一 content 空白 → IllegalArgumentException。
+     */
+    AgentChatResult agentChat(AgentChatCommand command);
+
     /** 未调用模型但需落一条 ai_call_log（如阈值拒答/前置拒绝），status=REJECTED_INSUFFICIENT_EVIDENCE，返回 aiCallId。 */
     String recordSkipped(AiPurpose purpose, Long actorId, String requestExcerpt, String reason);
 }

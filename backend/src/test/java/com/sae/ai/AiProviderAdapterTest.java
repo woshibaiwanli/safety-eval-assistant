@@ -3,9 +3,12 @@ package com.sae.ai;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import com.sae.ai.api.AgentChatCommand;
+import com.sae.ai.api.AgentChatResult;
 import com.sae.ai.api.AiDegradeReason;
 import com.sae.ai.api.AiPurpose;
 import com.sae.ai.api.AiUnavailableException;
+import com.sae.ai.api.ChatTurn;
 import com.sae.ai.api.EmbedCommand;
 import com.sae.ai.api.EmbedResult;
 import com.sae.ai.api.F1RerankCommand;
@@ -106,7 +109,8 @@ class AiProviderAdapterTest {
     private static AiProperties props(String baseUrl, String apiKey, String chatModel, String embeddingModel,
                                       int readTimeoutMs) {
         return new AiProperties("REAL", baseUrl, apiKey, chatModel, embeddingModel,
-                1024, 32, 8, 2, 256, 500, readTimeoutMs, 10, 24, 500_000L, 300, false);
+                1024, 32, 8, 2, 256, 500, readTimeoutMs, 10, 24, 500_000L, 300, false,
+                null, null);
     }
 
     private static AiProperties props(String baseUrl) {
@@ -471,6 +475,122 @@ class AiProviderAdapterTest {
             assertThat(ex.reason()).isEqualTo(AiDegradeReason.AI_NOT_CONFIGURED);
             assertThat(ex.getMessage()).contains("未配置真实模型").doesNotContain("sk-");
             assertThat(server.calls()).isZero();
+        }
+    }
+
+    // ------------------------------------------------------------------ chat / agentChat（M8）
+
+    private static AgentChatCommand agentChatCommand(Integer maxOutputTokens) {
+        return new AgentChatCommand(List.of(
+                new ChatTurn("system", "你是安全评估助手，每次只输出一个严格 JSON"),
+                new ChatTurn("user", "用户问题：灭火器压力表超压怎么办？"),
+                new ChatTurn("assistant", "{\"thought\":\"先检索\",\"action\":\"tool_call\",\"tool\":\"kb_search\",\"arguments\":{\"query\":\"灭火器\"}}"),
+                new ChatTurn("user", "观察(第1步 kb_search): {\"aiStatus\":\"INSUFFICIENT_EVIDENCE\",\"items\":[]}")),
+                maxOutputTokens, 1L, "AGENT_RUN", "77");
+    }
+
+    @Test
+    void agentChatSuccessReturnsContentAndUsage() throws Exception {
+        String decision = "{\"thought\":\"整理答复\",\"action\":\"final\",\"answer\":\"未检索到足够依据，请补充关键词。\"}";
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 200, chatResponse(decision, 210, 45)))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl()));
+
+            AgentChatResult result = provider.agentChat(agentChatCommand(900));
+
+            assertThat(result.succeeded()).isTrue();
+            assertThat(result.modelId()).isEqualTo("real-chat");
+            assertThat(result.content()).isEqualTo(decision);
+            assertThat(result.confidence()).isEqualTo("MEDIUM");
+            assertThat(result.promptTokens()).isEqualTo(210);
+            assertThat(result.completionTokens()).isEqualTo(45);
+            assertThat(result.aiCallId()).isNull();
+            assertThat(result.degradeReason()).isNull();
+            assertThat(result.warnings()).isEmpty();
+
+            assertThat(server.calls()).isEqualTo(1);
+            assertThat(server.authHeaders().get(0)).isEqualTo("Bearer " + SECRET_KEY);
+            String requestBody = server.bodies().get(0);
+            assertThat(requestBody)
+                    .contains("\"model\":\"real-chat\"")
+                    .contains("\"temperature\":0")
+                    .contains("\"max_tokens\":900")
+                    .contains("\"response_format\":{\"type\":\"json_object\"}")
+                    .contains("\"role\":\"system\"")
+                    .contains("你是安全评估助手，每次只输出一个严格 JSON")
+                    .contains("\"role\":\"user\"")
+                    .contains("用户问题：灭火器压力表超压怎么办？")
+                    .contains("\"role\":\"assistant\"")
+                    .contains("观察(第1步 kb_search)");
+        }
+    }
+
+    @Test
+    void agentChatNullMaxOutputTokensUsesDefault() throws Exception {
+        String decision = "{\"thought\":\"整理答复\",\"action\":\"final\",\"answer\":\"答复\"}";
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 200, chatResponse(decision, 10, 5)))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl()));
+
+            AgentChatResult result = provider.agentChat(agentChatCommand(null));
+
+            assertThat(result.succeeded()).isTrue();
+            assertThat(server.bodies().get(0)).contains("\"max_tokens\":256");
+        }
+    }
+
+    @Test
+    void agentChatEmptyContentIsOutputInvalid() throws Exception {
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 200, chatResponse("   ", 10, 2)))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl()));
+
+            AiUnavailableException ex = catchThrowableOfType(() -> provider.agentChat(agentChatCommand(900)),
+                    AiUnavailableException.class);
+
+            assertThat(ex).isNotNull();
+            assertThat(ex.reason()).isEqualTo(AiDegradeReason.AI_OUTPUT_INVALID);
+            assertThat(ex.getMessage()).contains("模型输出不合法");
+            assertThat(server.calls()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void agentChatMissingChoicesIsOutputInvalid() throws Exception {
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 200, "{\"choices\":[],\"usage\":{}}"))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl()));
+
+            AiUnavailableException ex = catchThrowableOfType(() -> provider.agentChat(agentChatCommand(null)),
+                    AiUnavailableException.class);
+
+            assertThat(ex).isNotNull();
+            assertThat(ex.reason()).isEqualTo(AiDegradeReason.AI_OUTPUT_INVALID);
+        }
+    }
+
+    @Test
+    void agentChatMissingApiKeyIsNotConfiguredWithoutHttpCall() throws Exception {
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 200, chatResponse("{}", 10, 10)))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl(), "", "real-chat", "real-embed", 2000));
+
+            AiUnavailableException ex = catchThrowableOfType(() -> provider.agentChat(agentChatCommand(null)),
+                    AiUnavailableException.class);
+
+            assertThat(ex).isNotNull();
+            assertThat(ex.reason()).isEqualTo(AiDegradeReason.AI_NOT_CONFIGURED);
+            assertThat(ex.getMessage()).contains("未配置真实模型").doesNotContain("sk-");
+            assertThat(server.calls()).isZero();
+        }
+    }
+
+    @Test
+    void agentChatHttp429IsRateLimitedWithoutRetry() throws Exception {
+        try (FakeServer server = new FakeServer(ex -> respond(ex, 429, "{\"error\":\"rate limit\"}"))) {
+            OpenAiCompatibleAiProvider provider = provider(props(server.baseUrl()));
+
+            AiUnavailableException ex = catchThrowableOfType(() -> provider.agentChat(agentChatCommand(null)),
+                    AiUnavailableException.class);
+
+            assertThat(ex).isNotNull();
+            assertThat(ex.reason()).isEqualTo(AiDegradeReason.AI_RATE_LIMITED);
+            assertThat(server.calls()).isEqualTo(1);
         }
     }
 
