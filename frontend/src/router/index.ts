@@ -96,6 +96,33 @@ const router = createRouter({
           // 规则库仅 ADMIN 可见/可进；ASSESSOR 访问由全局守卫重定向到 /403
           meta: { title: '评分规则库', roles: ['ADMIN'] },
         },
+        {
+          path: 'issues',
+          name: 'issues',
+          component: () => import('@/views/IssueWorkbenchView.vue'),
+          // 问题单工作台（F3）：登录即可
+          meta: { title: '问题单' },
+        },
+        {
+          path: 'issues/:id',
+          name: 'issue-detail',
+          component: () => import('@/views/IssueDetailView.vue'),
+          meta: { title: '问题单详情' },
+        },
+        {
+          path: 'ledger',
+          name: 'ledger',
+          component: () => import('@/views/LedgerView.vue'),
+          // 复核台账：登录即可
+          meta: { title: '复核台账' },
+        },
+        {
+          path: 'remediations/:id',
+          name: 'remediation-detail',
+          component: () => import('@/views/RemediationDetailView.vue'),
+          // 整改方案（F4-1）：从问题单详情进入，不单独占菜单
+          meta: { title: '整改方案' },
+        },
       ],
     },
     {
