@@ -1,5 +1,8 @@
 package com.sae.ai.infra;
 
+import com.sae.ai.api.AgentChatCommand;
+import com.sae.ai.api.AgentChatResult;
+import com.sae.ai.api.ChatTurn;
 import com.sae.ai.api.EmbedCommand;
 import com.sae.ai.api.EmbedResult;
 import com.sae.ai.api.F1RerankCommand;
@@ -13,6 +16,7 @@ import com.sae.ai.api.F3ExtractResult;
 import com.sae.ai.api.F4RemediateCommand;
 import com.sae.ai.api.F4RemediateResult;
 import com.sae.ai.app.AiProvider;
+import com.sae.ai.app.StubAgentChatPolicy;
 import com.sae.ai.app.StubF3ExtractPolicy;
 import com.sae.ai.app.StubF4RemediatePolicy;
 import com.sae.ai.app.StubRerankPolicy;
@@ -122,5 +126,22 @@ public class StubAiProvider implements AiProvider {
                 base.modelId(), base.corrective(), base.preventive(), base.extraMeasures(), base.confidence(),
                 base.warnings(), base.degradeReason(), base.promptTokens(), base.completionTokens(),
                 durationMs, base.cacheHit());
+    }
+
+    /** Agent 多轮 JSON 对话（M8）：{@link StubAgentChatPolicy} 生成确定性协议 JSON（token 用字符数估算）。 */
+    @Override
+    public AgentChatResult agentChat(AgentChatCommand command) {
+        long startNanos = System.nanoTime();
+        String json = StubAgentChatPolicy.decide(command);
+        long durationMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000);
+        int promptTokens = 0;
+        if (command != null && command.messages() != null) {
+            for (ChatTurn turn : command.messages()) {
+                promptTokens += turn == null ? 0 : estimateTokens(turn.content());
+            }
+        }
+        int completionTokens = estimateTokens(json);
+        return new AgentChatResult(true, null, CHAT_MODEL_ID, json, StubAgentChatPolicy.CONFIDENCE, List.of(), null,
+                promptTokens, completionTokens, durationMs);
     }
 }

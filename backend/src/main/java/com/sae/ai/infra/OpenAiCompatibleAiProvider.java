@@ -1,7 +1,10 @@
 package com.sae.ai.infra;
 
+import com.sae.ai.api.AgentChatCommand;
+import com.sae.ai.api.AgentChatResult;
 import com.sae.ai.api.AiDegradeReason;
 import com.sae.ai.api.AiUnavailableException;
+import com.sae.ai.api.ChatTurn;
 import com.sae.ai.api.EmbedCommand;
 import com.sae.ai.api.EmbedResult;
 import com.sae.ai.api.F1RerankCommand;
@@ -74,13 +77,17 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
     private static final int F3_TEXT_MAX_CHARS = 200;
 
     private final AiProperties props;
+    /** 生效模型档案（M8）：baseUrl/apiKey/chatModel/embeddingModel 全部取自 resolveProfile()。 */
+    private final AiProperties.ResolvedProfile profile;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
 
     public OpenAiCompatibleAiProvider(AiProperties props, ObjectMapper objectMapper) {
         this.props = props;
+        // 生效档案不存在时 resolveProfile 抛 IllegalStateException（启动失败）
+        this.profile = props.resolveProfile();
         this.objectMapper = objectMapper;
-        String baseUrl = stripTrailingSlashes(props.baseUrl());
+        String baseUrl = stripTrailingSlashes(profile.baseUrl());
         this.restClient = baseUrl.isBlank() ? null : RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory(props))
@@ -94,12 +101,12 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
 
     @Override
     public String embeddingModelId() {
-        return props.embeddingModel();
+        return profile.embeddingModel();
     }
 
     @Override
     public String chatModelId() {
-        return props.chatModel();
+        return profile.chatModel();
     }
 
     // ------------------------------------------------------------------ embed
@@ -111,14 +118,14 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
         List<String> texts = command.texts();
 
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", props.embeddingModel());
+        body.put("model", profile.embeddingModel());
         body.put("input", texts);
         String response = postJson("/embeddings", objectMapper.writeValueAsString(body));
 
         List<float[]> vectors = parseEmbeddings(response, texts.size());
         int totalTokens = extractTotalTokens(response, texts);
         long durationMs = elapsedMs(startNanos);
-        return new EmbedResult(props.embeddingModel(), props.embeddingDim(), vectors, totalTokens, null, false, durationMs);
+        return new EmbedResult(profile.embeddingModel(), props.embeddingDim(), vectors, totalTokens, null, false, durationMs);
     }
 
     private List<float[]> parseEmbeddings(String response, int expectedCount) {
@@ -234,7 +241,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
 
     private ParseOutcome callAndParse(List<Map<String, Object>> messages, List<F1Source> candidates) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", props.chatModel());
+        body.put("model", profile.chatModel());
         body.put("messages", messages);
         body.put("temperature", 0);
         body.put("max_tokens", props.maxOutputTokens());
@@ -354,7 +361,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
         long durationMs = elapsedMs(startNanos);
         String overallConfidence = aggregateConfidence(items);
         return new F1RerankResult(true, null, PromptTemplates.PROMPT_KEY, PromptTemplates.PROMPT_VERSION,
-                props.chatModel(), items, overallConfidence, List.of(), null,
+                profile.chatModel(), items, overallConfidence, List.of(), null,
                 promptTokens, completionTokens, durationMs, false);
     }
 
@@ -405,7 +412,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
         }
         String confidence = explicitCount >= 3 ? "MEDIUM" : "LOW";
         return new F3ExtractResult(true, null, MarkdownPromptTemplates.F3_EXTRACT_KEY,
-                MarkdownPromptTemplates.F3_EXTRACT_VERSION, props.chatModel(), slots, followups,
+                MarkdownPromptTemplates.F3_EXTRACT_VERSION, profile.chatModel(), slots, followups,
                 placeholders, confidence, List.of(), null,
                 promptTokens, completionTokens, durationMs, false);
     }
@@ -546,7 +553,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
         long durationMs = elapsedMs(startNanos);
         String confidence = corrective.isEmpty() ? "LOW" : "MEDIUM";
         return new F4RemediateResult(true, null, MarkdownPromptTemplates.F4_REMEDIATE_KEY,
-                MarkdownPromptTemplates.F4_REMEDIATE_VERSION, props.chatModel(), corrective, preventive,
+                MarkdownPromptTemplates.F4_REMEDIATE_VERSION, profile.chatModel(), corrective, preventive,
                 extraMeasures, confidence, List.of(), null,
                 promptTokens, completionTokens, durationMs, false);
     }
@@ -625,13 +632,19 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
 
     // ------------------------------------------------------------------ 通用 chat 调用
 
-    /** 单次 chat 调用；返回 content 与 token 用量（解析失败返回 error）。 */
+    /** 单次 chat 调用（默认输出 token 上限）；返回 content 与 token 用量（解析失败返回 error）。 */
     private ChatReply chat(List<Map<String, Object>> messages) {
+        return chat(messages, null);
+    }
+
+    /** 单次 chat 调用（maxOutputTokens 为 null 或非正数时用 props.maxOutputTokens()）；解析失败返回 error。 */
+    private ChatReply chat(List<Map<String, Object>> messages, Integer maxOutputTokens) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", props.chatModel());
+        body.put("model", profile.chatModel());
         body.put("messages", messages);
         body.put("temperature", 0);
-        body.put("max_tokens", props.maxOutputTokens());
+        body.put("max_tokens", maxOutputTokens != null && maxOutputTokens > 0
+                ? maxOutputTokens : props.maxOutputTokens());
         body.put("response_format", Map.of("type", "json_object"));
         String response = postJson("/chat/completions", objectMapper.writeValueAsString(body));
 
@@ -788,7 +801,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
 
     private F2ParseOutcome callAndParseF2(List<Map<String, Object>> messages) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", props.chatModel());
+        body.put("model", profile.chatModel());
         body.put("messages", messages);
         body.put("temperature", 0);
         body.put("max_tokens", props.maxOutputTokens());
@@ -941,7 +954,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
     private F2InterpretResult buildF2Result(String json, int promptTokens, int completionTokens, long startNanos) {
         long durationMs = elapsedMs(startNanos);
         return new F2InterpretResult(true, null, F2PromptTemplates.PROMPT_KEY, F2PromptTemplates.PROMPT_VERSION,
-                props.chatModel(), json, "MEDIUM", List.of(), null, promptTokens, completionTokens, durationMs, false);
+                profile.chatModel(), json, "MEDIUM", List.of(), null, promptTokens, completionTokens, durationMs, false);
     }
 
     /** F2 user 消息：四段纯数据（clause/profile/rules/supplement），不含任何指令。 */
@@ -959,14 +972,43 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
         return sb.toString();
     }
 
+    // ------------------------------------------------------------------ agentChat（M8）
+
+    /**
+     * Agent ReAct 循环多轮 JSON 对话：messages 原样映射（system/user/assistant）、temperature=0、
+     * max_tokens 取命令值（null/非正数时用 sae.ai.max-output-tokens）、response_format=json_object；
+     * 解析 choices[0].message.content，缺失/空白 → AI_OUTPUT_INVALID；HTTP/超时/429/401/5xx 异常映射与其它 chat 方法一致。
+     */
+    @Override
+    public AgentChatResult agentChat(AgentChatCommand command) {
+        requireConfigured();
+        long startNanos = System.nanoTime();
+        List<Map<String, Object>> messages = new ArrayList<>();
+        if (command != null && command.messages() != null) {
+            for (ChatTurn turn : command.messages()) {
+                if (turn != null) {
+                    messages.add(message(turn.role(), turn.content()));
+                }
+            }
+        }
+        Integer maxOutputTokens = command == null ? null : command.maxOutputTokens();
+        ChatReply reply = chat(messages, maxOutputTokens);
+        if (reply.error() != null) {
+            throw invalidOutput(reply.error());
+        }
+        long durationMs = elapsedMs(startNanos);
+        return new AgentChatResult(true, null, profile.chatModel(), reply.content(), "MEDIUM", List.of(), null,
+                reply.promptTokens(), reply.completionTokens(), durationMs);
+    }
+
     // ------------------------------------------------------------------ HTTP / 配置
 
     private void requireConfigured() {
         boolean configured = restClient != null
-                && !props.baseUrl().isBlank()
-                && !props.apiKey().isBlank()
-                && !props.chatModel().isBlank()
-                && !props.embeddingModel().isBlank()
+                && !profile.baseUrl().isBlank()
+                && !profile.apiKey().isBlank()
+                && !profile.chatModel().isBlank()
+                && !profile.embeddingModel().isBlank()
                 && props.embeddingDim() == 1024;
         if (!configured) {
             throw new AiUnavailableException(AiDegradeReason.AI_NOT_CONFIGURED, NOT_CONFIGURED_MESSAGE);
@@ -987,7 +1029,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
                         .uri(path)
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON)
-                        .header("Authorization", "Bearer " + props.apiKey())
+                        .header("Authorization", "Bearer " + profile.apiKey())
                         .body(payload)
                         .retrieve()
                         .body(String.class);

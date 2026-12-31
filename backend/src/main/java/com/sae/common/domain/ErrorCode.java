@@ -108,7 +108,16 @@ public enum ErrorCode {
 
     // ---------- 复核台账（LEDGER，M5） ----------
     LEDGER_1001("SAE-LEDGER-1001", 400, "台账查询/导出入参不合法"),
-    LEDGER_1002("SAE-LEDGER-1002", 400, "导出行数超过 1000 行，请缩小筛选范围");
+    LEDGER_1002("SAE-LEDGER-1002", 400, "导出行数超过 1000 行，请缩小筛选范围"),
+
+    // ---------- Agent（AGENT，M8） ----------
+    AGENT_1001("SAE-AGENT-1001", 400, "Agent 入参不合法（消息为空或超长、projectId/sessionId 非数字等）"),
+    AGENT_2001("SAE-AGENT-2001", 404, "会话、运行或项目不存在，或无权访问"),
+    AGENT_2002("SAE-AGENT-2002", 409, "运行状态冲突（已结束的运行不可取消）"),
+    AGENT_4001("SAE-AGENT-4001", 503, "Agent 执行队列已满，请稍后重试"),
+    AGENT_4003("SAE-AGENT-4003", 502, "模型未按 ReAct 协议输出（仅作为运行 errorCode，不直接返回 HTTP）"),
+    AGENT_4004("SAE-AGENT-4004", 503, "执行被服务重启中断，请重新发起（仅作为运行 errorCode）"),
+    AGENT_5000("SAE-AGENT-5000", 500, "Agent 执行内部错误（仅作为运行 errorCode/兜底）");
 
     private final String code;
     private final int httpStatus;

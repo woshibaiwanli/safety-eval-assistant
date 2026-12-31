@@ -110,7 +110,8 @@ public abstract class IntegrationTestBase {
         String sql = "TRUNCATE TABLE audit_event, project, enterprise_profile, app_user,"
                 + " file_object, standard_document, standard_version, kb_clause, kb_chunk, kb_chunk_embedding,"
                 + " scoring_rule, job, job_item, ai_call_log, retrieval_log, retrieval_feedback, interpret_note,"
-                + " issue, issue_ledger, remediation, remediation_version, idempotency_record"
+                + " issue, issue_ledger, remediation, remediation_version, idempotency_record,"
+                + " agent_step, agent_run, agent_message, agent_session"
                 + " RESTART IDENTITY CASCADE";
         org.springframework.dao.DataAccessException last = null;
         for (int attempt = 1; attempt <= 8; attempt++) {

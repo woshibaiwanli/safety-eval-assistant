@@ -37,6 +37,13 @@ const router = createRouter({
           meta: { title: '工作台' },
         },
         {
+          path: 'agent',
+          name: 'agent',
+          component: () => import('@/views/AgentView.vue'),
+          // 智能助手（M8 Agent）：登录即可
+          meta: { title: '智能助手' },
+        },
+        {
           path: 'projects',
           name: 'projects',
           component: () => import('@/views/ProjectsView.vue'),

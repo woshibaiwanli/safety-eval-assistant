@@ -77,7 +77,8 @@ class ArchitectureTest {
                     "com.sae.auth..", "com.sae.project..", "com.sae.audit..", "com.sae.file..",
                     "com.sae.kb..", "com.sae.rule..", "com.sae.batch..", "com.sae.demo..",
                     "com.sae.ai..", "com.sae.retrieval..", "com.sae.interpret..",
-                    "com.sae.issue..", "com.sae.ledger..", "com.sae.remediation..")
+                    "com.sae.issue..", "com.sae.ledger..", "com.sae.remediation..",
+                    "com.sae.agent..")
             .allowEmptyShould(true);
 
     @ArchTest
@@ -201,6 +202,20 @@ class ArchitectureTest {
             .resideInAnyPackage(allowedFor("remediation", "com.sae.auth.api..", "com.sae.project.api..",
                     "com.sae.issue.api..", "com.sae.ai.api..", "com.sae.rule.api..",
                     "com.sae.audit.api..", "com.sae.file.api..", "com.sae.batch.api.."))
+            .allowEmptyShould(true);
+
+    /**
+     * agent（M8 Agent 化）：ReAct 编排 + 工具注册/调用 + 会话记忆 + 运行状态。
+     * 经 ai.api 调模型；经 retrieval.api/interpret.api/rule.api/ledger.api/project.api 的只读端口复用真实能力；
+     * 经 auth.api 取当前用户、经 audit.api 留痕。
+     */
+    @ArchTest
+    static final ArchRule agentModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.agent..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("agent", "com.sae.auth.api..", "com.sae.audit.api..",
+                    "com.sae.ai.api..", "com.sae.retrieval.api..", "com.sae.interpret.api..",
+                    "com.sae.rule.api..", "com.sae.project.api..", "com.sae.ledger.api.."))
             .allowEmptyShould(true);
 
     /** 保留：确保 domain 不依赖事务注解所在包之外的东西（上面 domainIsFrameworkFree 已覆盖）。 */

@@ -9,5 +9,7 @@ public enum AiPurpose {
     F3_FOLLOWUP,
     F4_SINGLE,
     EMBED_QUERY,
-    EMBED_DOC
+    EMBED_DOC,
+    /** M8：Agent ReAct 循环的对话/决策调用（多轮 JSON 对话）。 */
+    AGENT_CHAT
 }

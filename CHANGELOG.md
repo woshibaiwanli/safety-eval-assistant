@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
+### 新增（Agent 化改造）
+
+- **统一模型配置（`ai` 模块）**：`sae.ai.chat-profile` + `sae.ai.profiles` 命名模型档案（`ModelProfile(baseUrl, apiKey, chatModel, embeddingModel)`），默认档案来自 `.env` 原四项（向后兼容）；`AiProperties.resolveProfile()`：未知档案名启动失败（中文原因）、档案字段空串回落扁平配置、`partial` 标记缺项；`AiConfig` 启动打印配置摘要（host + key 是否已配置，绝不打印 Key），REAL 缺项 WARN 列出缺项；`OpenAiCompatibleAiProvider` 全部改读解析后的档案。
+- **Agent 对话网关（`ai` 模块）**：`AiGateway.agentChat(AgentChatCommand)`（`ChatTurn` 多轮消息 + `AgentChatResult`），不缓存、走预算护栏、最后一条 user 消息注入扫描、成功/失败均写 `ai_call_log`（purpose=`AGENT_CHAT`、prompt_key=`agent-react`、prompt_version=`agent-react@v1`、ref_type/ref_id 取命令）；REAL 走 OpenAI 兼容 `response_format=json_object`；STUB 走 `StubAgentChatPolicy`（确定性 ReAct 决策：按关键词选择 `kb_search`/`clause_interpret`/`rule_lookup`/`ledger_stats`，观察阶段拼装基于真实观察的中文答复，不编造）。
+- **`agent` 模块（M8 主体）**：`domain`（`AgentRunState`/`ReActAction`/`ReActDecision`/`ToolParameter`/`AgentTool`/`AgentStateMachine`）；`app`（`ReActPromptBuilder`、`ReActConversationAssembler`、`ReActDecisionCodec` 修复重试、`ToolArgumentValidator`、`ToolRegistry`、`ToolInvoker`（独立线程池 + 超时 + 异常收敛）、`AgentLoop`（ReAct 循环/状态机/取消/forceFinal/审计）、`AgentRunExecutor`（有界线程池 + SecurityContext 跨线程复制 + 启动恢复）、`AgentChatAppService`、`AgentQueryAppService`）；`tools`（4 个真实工具：`kb_search`→`RetrievalPort`、`clause_interpret`→`InterpretPort`、`rule_lookup`→`RuleQueryPort`、`ledger_stats`→`LedgerStatsPort`，`ToolResultBudget` 控制结果体积）；`infra`（`AgentProperties`、四个 JdbcClient 仓储、`ThreadPoolTaskExecutor`）；`api`（`/api/agent/tools`、`/api/agent/sessions`（POST/GET/详情）、`/api/agent/chat`（202）、`/api/agent/runs/{runId}`、`/api/agent/runs/{runId}/cancel`）；提示词 `resources/agent/react-system.md`。
+- **持久化（`V17__agent.sql`）**：`agent_session`/`agent_message`（会话记忆）/`agent_run`（6 态 + final_answer + error_code + tokens + cancel_requested）/`agent_step`（thought/动作/工具/参数 JSON/结果 JSON/成功/耗时/错误）；`ai_call_log.purpose` CHECK 增加 `AGENT_CHAT`；`AiPurpose.AGENT_CHAT`。
+- **跨模块只读端口**：`retrieval.api.RetrievalPort`（+Impl）、`interpret.api.InterpretPort`（+Impl）、`ledger.api.LedgerStatsPort`（+Impl）；agent 只依赖各模块 `api`（ArchUnit 白名单）。
+- **错误码与审计**：`SAE-AGENT-1001/2001/2002/4001/4003/4004/5000`；`AuditActions.AGENT_RUN_FINISHED`（终态写审计，含 state/stepCount/totalTokens/errorCode）；`/api/meta/dictionaries` 不变。
+- **配置**：`sae.agent.*`（max-steps=6、history-message-limit=8、worker-pool-size=2、queue-capacity=32、tool-timeout-ms=20000、max-input-length=2000、max-output-tokens=1200）；`.env.example` 增加 `SAE_AI_CHAT_PROFILE` 说明。
+- **前端**：`/agent` 智能助手页（`AgentView.vue` + `components/agent/AgentRunSteps.vue` + `api/agent.ts`/`types/agent.ts`/`utils/agent.ts`）：会话列表与新建、消息流、每条答复下方可折叠 ReAct 步骤（thought/工具中文名/参数与观察 JSON/成功失败/耗时）、执行中状态条与取消、失败态 errorCode/errorMessage/重试、可用工具弹窗、项目下拉、示例问题、Ctrl+Enter 发送；菜单「智能助手」。
+- **验证脚本与文档**：`scripts/agent-smoke.mjs`（对运行中后端端到端冒烟 33 项，凭据走环境变量，REAL 限流退避重试）；`docs/12-Agent架构与使用指南.md`（目录与入口、模块职责、模型切换、ReAct 流程、工具清单与新增工具步骤、数据表、API、配置、排障、真实模型实测记录）；README/CHANGELOG/docs/00 更新；OpenAPI 快照重生成（+6 path / +7 操作）。
+- **测试**：后端 **583 全绿**（Surefire 390 + Failsafe 193）：新增 `AiProfilesTest`(14)、`AiStubAgentChatPolicyTest`(30)、`AgentChatGatewayIT`(4)、`AiProviderAdapterTest` +5；agent 单测 71（`AgentStateMachineTest` 6、`ReActDecisionCodecTest` 12、`ToolArgumentValidatorTest` 10、`ReActConversationAssemblerTest` 8、`ToolInvokerTest` 12、`ReActPromptBuilderTest` 5、`ToolRegistryTest` 5、`AgentLoopTest` 13）；集成 `AgentIT`(8)、`AgentMaxStepsIT`(1)、`AgentDegradeIT`(1)；ArchUnit 21 条（新增 agent 模块依赖白名单，common 不得依赖 agent）。前端 **239 单测**（22 文件，新增 `utils/agent.spec.ts` 13、`api/agent.spec.ts` 11）。
+- **真实模型真机验收（2026-12-31，通义系 MaaS `qwen-flash-2025-07-28` + `qwen3.7-text-embedding-flash`）**：`scripts/agent-smoke.mjs` **33 项全过**——4 工具目录、灭火器问题 ReAct（模型自主 `kb_search → rule_lookup → clause_interpret(参数错误被工具拒绝后纠错) → final`，约 7s/8.3k tokens，答复引用 `SYN-LXFD-04-001` 与 `R-FIRE-001` 并带“AI 生成，需评估员复核”）、同会话追问（记忆生效）、解读路径（`kb_search → clause_interpret`）、台账统计（扣分合计 0）、库外问题如实说无依据、终态取消 409、`ai_call_log` 有 20 条 `AGENT_CHAT` 记录且不泄露密钥；期间捕获一次上游 429 限流，运行按设计失败为 `SAE-AI-4002` 并退避重试成功（异常兜底实证）。
+
 ## [1.0.0] - 2026-12-31
 
 > M7 质量加固、部署与验收发布——**v1.0.0 全部里程碑（M0–M7）交付完成**。
