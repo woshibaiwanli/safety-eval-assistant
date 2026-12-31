@@ -35,6 +35,7 @@ class JobContextImpl implements JobContext {
     private int progressDone;
     private long lastCancelDbCheckNanos;
     private boolean cancelDbChecked;
+    private boolean partialRequested;
 
     JobContextImpl(JobRow job, Map<String, Object> payload, ObjectMapper objectMapper, JobRepository jobs,
                    JobSignals signals, int leaseSeconds) {
@@ -137,6 +138,16 @@ class JobContextImpl implements JobContext {
     @Override
     public void putResult(String key, Object value) {
         result.put(key, value);
+    }
+
+    @Override
+    public void markPartial() {
+        partialRequested = true;
+    }
+
+    /** worker 收尾判定用：handler 是否请求了 PARTIAL（部分成功）收尾。 */
+    boolean partialRequested() {
+        return partialRequested;
     }
 
     private void persistProgress() {

@@ -23,9 +23,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * 文件接口：上传（仅 ADMIN）、元数据、鉴权下载（登录即可，权限在服务层判）。
+ * 文件接口：上传（STANDARD_DOC / RULE_IMPORT 仅 ADMIN；REMEDIATION_BATCH 登录即可，M6 批量整改）、
+ * 元数据、鉴权下载（登录即可，权限在服务层判）。
  *
- * <p>上传 multipart 字段名固定 {@code file}，用途由查询参数 {@code kind} 指定（仅 STANDARD_DOC / RULE_IMPORT）；
+ * <p>上传 multipart 字段名固定 {@code file}，用途由查询参数 {@code kind} 指定；
  * CSRF 由全局 Spring Security 校验，本控制器不特判。下载响应带 nosniff 与 no-store，文件名同时给 filename 与 filename*。</p>
  */
 @RestController
@@ -41,7 +42,7 @@ public class FileController {
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or (#kind == 'REMEDIATION_BATCH')")
     public ResponseEntity<FileDto> upload(@RequestParam(value = "kind", required = false) String kind,
                                           @RequestParam(value = "file", required = false) MultipartFile file) {
         if (file == null) {
@@ -92,14 +93,14 @@ public class FileController {
     /** kind 缺失或非法统一按 SAE-FILE-1001（415，文件类型不支持）返回。 */
     private static FileKind parseKind(String kind) {
         if (kind == null || kind.isBlank()) {
-            throw new ApiException(ErrorCode.FILE_1001, "缺少文件用途 kind 参数（仅允许 STANDARD_DOC / RULE_IMPORT）",
+            throw new ApiException(ErrorCode.FILE_1001, "缺少文件用途 kind 参数（允许 STANDARD_DOC / RULE_IMPORT / REMEDIATION_BATCH）",
                     List.of(FieldErrorItem.of("kind", "不能为空")));
         }
         try {
             return FileKind.valueOf(kind.trim());
         } catch (IllegalArgumentException ex) {
             throw new ApiException(ErrorCode.FILE_1001, "文件用途 kind 非法：" + kind,
-                    List.of(FieldErrorItem.of("kind", "仅允许 STANDARD_DOC / RULE_IMPORT")));
+                    List.of(FieldErrorItem.of("kind", "仅允许 STANDARD_DOC / RULE_IMPORT / REMEDIATION_BATCH")));
         }
     }
 }

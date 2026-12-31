@@ -13,7 +13,7 @@ public interface FileService {
 
     /**
      * 上传并落盘：扩展名/魔数/大小/PDF 页数/磁盘水位校验；sha256 落盘（同内容复用同一物理文件）；写 file_object 与审计。
-     * 仅支持 kind = STANDARD_DOC（pdf/docx）与 RULE_IMPORT（xlsx）。
+     * 支持 kind = STANDARD_DOC（pdf/docx，仅 ADMIN）、RULE_IMPORT（xlsx，仅 ADMIN）与 REMEDIATION_BATCH（xlsx/docx，登录用户，M6 批量整改）。
      */
     FileDto upload(byte[] bytes, String originalFilename, String contentType, FileKind kind, CurrentUser actor);
 

@@ -15,6 +15,12 @@ public interface AiGateway {
     /** 当前运行模式：STUB / REAL。 */
     String mode();
 
+    /** 每日调用次数上限（<=0 表示不限；M6 批量整改预算预检用）。 */
+    int dailyCallLimit();
+
+    /** 今日已消耗的 AI 调用次数（进程内按日计数，与预算护栏同一口径）。 */
+    long usedCallsToday();
+
     /**
      * 向量化（单次 ≤32 条）。失败抛 {@link AiUnavailableException}（reason 为 EMBEDDING_UNAVAILABLE / AI_TIMEOUT / ...）。
      * 成功写 ai_call_log（purpose=EMBED_DOC/EMBED_QUERY）。

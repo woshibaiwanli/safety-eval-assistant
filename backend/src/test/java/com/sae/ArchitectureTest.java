@@ -190,14 +190,17 @@ class ArchitectureTest {
                     "com.sae.issue.api..", "com.sae.audit.api.."))
             .allowEmptyShould(true);
 
-    /** remediation（M5 整改方案）：经 ai.api 生成、经 issue.api 读问题单、经 rule.api 读规则、经 project.api 校验归属。 */
+    /**
+     * remediation（M5 整改方案 / M6 批量整改）：经 ai.api 生成、经 issue.api 读问题单、经 rule.api 读规则、
+     * 经 project.api 校验归属；M6 批量整改经 file.api 读上传文件、实现 batch.api 的 JobHandler SPI 并经 JobService/JobItemService 提交与逐行记录。
+     */
     @ArchTest
     static final ArchRule remediationModuleDependencies = classes()
             .that().resideInAPackage("com.sae.remediation..")
             .should().onlyDependOnClassesThat()
             .resideInAnyPackage(allowedFor("remediation", "com.sae.auth.api..", "com.sae.project.api..",
                     "com.sae.issue.api..", "com.sae.ai.api..", "com.sae.rule.api..",
-                    "com.sae.audit.api.."))
+                    "com.sae.audit.api..", "com.sae.file.api..", "com.sae.batch.api.."))
             .allowEmptyShould(true);
 
     /** 保留：确保 domain 不依赖事务注解所在包之外的东西（上面 domainIsFrameworkFree 已覆盖）。 */

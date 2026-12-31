@@ -253,7 +253,7 @@ class BatchJobIT extends IntegrationTestBase {
     }
 
     @Test
-    void unknownJobTypeIsRejectedAndUnregisteredHandlerFailsPermanently() throws Exception {
+    void unknownJobTypeIsRejectedAndPermanentFailurePathPreserved() throws Exception {
         assertThatThrownBy(() -> jobService.submit("NOT_A_TYPE", Map.of(), null, ADMIN_ACTOR))
                 .isInstanceOfSatisfying(ApiException.class, ex -> {
                     assertThat(ex.errorCode()).isEqualTo(ErrorCode.SYS_1001);
@@ -261,14 +261,18 @@ class BatchJobIT extends IntegrationTestBase {
                 });
 
         TestApi admin = admin();
-        // REMEDIATION_BATCH 在白名单内但当前上下文没有注册处理器（M3 起 KB_INDEX 已由 retrieval 注册；REMEDIATION_BATCH 在 M6 才实现）
-        // → 首次执行即 FAILED（不重试）
-        JobDto job = jobService.submit(JobTypes.REMEDIATION_BATCH, Map.of(), null, ADMIN_ACTOR);
-        assertThat(awaitJob(admin, job.jobId(), 10_000)).isEqualTo("FAILED");
-        assertThat((String) admin.json("$.errorCode")).isEqualTo("SAE-JOB-4001");
-        assertThat((String) admin.json("$.errorMessage")).contains("未注册任务处理器");
+        // M6 起 REMEDIATION_BATCH 已注册真实处理器（RemediationBatchJobHandler），原“未注册 handler 失败”
+        // 样例不再成立；JobPermanentException 的“直接 FAILED 不重试”语义由已注册 handler 的永久失败路径
+        // 覆盖（ScriptedJobHandler.permanent=true，另见 permanentFailureIsNotRetried 与 KbIndexJobHandler 草稿版本 409 语义）。
+        String jobId = submitEmbedding(Map.of("permanent", true));
+        assertThat(awaitJob(admin, jobId, 10_000)).isEqualTo("FAILED");
+        assertThat((String) admin.json("$.errorCode")).isEqualTo("SAE-KB-2004");
         assertThat((Integer) admin.json("$.attempt")).isEqualTo(1);
         assertThat((String) admin.json("$.finishedAt")).isNotNull();
+        Thread.sleep(300);
+        admin.get("/api/jobs/" + jobId);
+        assertThat((String) admin.json("$.state")).isEqualTo("FAILED");
+        assertThat((Integer) admin.json("$.attempt")).isEqualTo(1); // 不重试
     }
 
     // ------------------------------------------------------------------ 重试 / 永久失败 / 耗尽
@@ -464,14 +468,15 @@ class BatchJobIT extends IntegrationTestBase {
     void listFiltersByStateAndTypeAndValidatesPagination() throws Exception {
         TestApi admin = admin();
         String okId = submitEmbedding(Map.of("steps", 1));
-        // 未注册处理器的类型（REMEDIATION_BATCH，M6 才实现）→ 首次执行即 FAILED，用来验证 state=FAILED 过滤
-        JobDto failing = jobService.submit(JobTypes.REMEDIATION_BATCH, Map.of(), null, ADMIN_ACTOR);
+        // 已注册 handler 的永久失败路径（JobPermanentException，M6 后不再有“未注册 handler”的样例任务类型）→ FAILED，用于 state 过滤
+        JobDto failing = jobService.submit(JobTypes.EMBEDDING_BACKFILL, Map.of("permanent", true), null, ADMIN_ACTOR);
         assertThat(awaitJob(admin, okId, 10_000)).isEqualTo("SUCCEEDED");
         assertThat(awaitJob(admin, failing.jobId(), 10_000)).isEqualTo("FAILED");
 
         admin.get("/api/jobs?type=EMBEDDING_BACKFILL");
-        assertThat((Integer) admin.json("$.total")).isEqualTo(1);
-        assertThat((String) admin.json("$.items[0].jobId")).isEqualTo(okId);
+        // 两个任务同为 EMBEDDING_BACKFILL（成功 + 永久失败），类型过滤都能命中
+        assertThat((Integer) admin.json("$.total")).isEqualTo(2);
+        assertThat((String) admin.json("$.items[0].jobId")).isEqualTo(failing.jobId()); // created_at DESC, id DESC
 
         admin.get("/api/jobs?state=FAILED");
         assertThat((Integer) admin.json("$.total")).isEqualTo(1);

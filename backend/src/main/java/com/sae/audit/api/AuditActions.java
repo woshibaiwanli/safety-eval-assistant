@@ -76,10 +76,11 @@ public final class AuditActions {
     public static final String ISSUE_COPIED = "ISSUE_COPIED";
     public static final String ISSUE_EVIDENCE_ADDED = "ISSUE_EVIDENCE_ADDED";
 
-    // 整改方案（M5）
+    // 整改方案（M5/M6）
     public static final String REMEDIATION_GENERATED = "REMEDIATION_GENERATED";
     public static final String REMEDIATION_UPDATED = "REMEDIATION_UPDATED";
     public static final String REMEDIATION_EXPORTED = "REMEDIATION_EXPORTED";
+    public static final String REMEDIATION_BATCH_SUBMITTED = "REMEDIATION_BATCH_SUBMITTED";
 
     // 复核台账（M5）
     public static final String LEDGER_EXPORTED = "LEDGER_EXPORTED";
