@@ -13,6 +13,11 @@ import com.sae.ai.api.F1RerankCommand;
 import com.sae.ai.api.F1RerankItem;
 import com.sae.ai.api.F1RerankResult;
 import com.sae.ai.api.F1Source;
+import com.sae.ai.api.F3ExtractCommand;
+import com.sae.ai.api.F3ExtractResult;
+import com.sae.ai.api.F4RemediateCommand;
+import com.sae.ai.api.F4RemediateResult;
+import com.sae.ai.domain.MarkdownPromptTemplates;
 import com.sae.ai.api.F2InterpretCommand;
 import com.sae.ai.api.F2InterpretResult;
 import com.sae.ai.domain.F2PromptTemplates;
@@ -68,6 +73,8 @@ public class AiInvocationService implements AiGateway {
     private final ObjectMapper objectMapper;
     private final Cache<String, float[]> embedCache;
     private final Cache<String, F1RerankResult> rerankCache;
+    private final Cache<String, F3ExtractResult> f3Cache;
+    private final Cache<String, F4RemediateResult> f4Cache;
     private final Cache<String, F2InterpretResult> interpretCache;
 
     /** 进程内按日预算计数（跨天重置；单实例语义，与 ADR-0009 不引 Redis 一致）。 */
@@ -86,10 +93,14 @@ public class AiInvocationService implements AiGateway {
             Duration ttl = Duration.ofHours(props.cacheTtlHours());
             this.embedCache = Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(20_000).build();
             this.rerankCache = Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(5_000).build();
+            this.f3Cache = Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(5_000).build();
+            this.f4Cache = Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(5_000).build();
             this.interpretCache = Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(2_000).build();
         } else {
             this.embedCache = null;
             this.rerankCache = null;
+            this.f3Cache = null;
+            this.f4Cache = null;
             this.interpretCache = null;
         }
     }
@@ -460,6 +471,268 @@ public class AiInvocationService implements AiGateway {
                 List.of(), reason == null ? null : reason.name(), 0, 0, durationMs, false);
     }
 
+    // ------------------------------------------------------------------ extractF3
+
+    @Override
+    public F3ExtractResult extractF3(F3ExtractCommand command) {
+        if (command == null) {
+            throw new IllegalArgumentException("F3ExtractCommand 不能为空");
+        }
+        if (command.inputText() == null || command.inputText().isBlank()) {
+            throw new IllegalArgumentException("F3 抽取的 inputText 不能为空");
+        }
+        String inputText = command.inputText().strip();
+        String profile = command.profileSummary() == null ? "" : command.profileSummary();
+        String clausePath = command.clauseNoPath() == null ? "" : command.clauseNoPath();
+        String modelId = provider.chatModelId();
+        String promptKey = MarkdownPromptTemplates.F3_EXTRACT_KEY;
+        String promptVersion = MarkdownPromptTemplates.F3_EXTRACT_VERSION;
+        long startNanos = System.nanoTime();
+        String requestExcerpt = clip("input=" + inputText + "\nprofile=" + profile + "\nclause=" + clausePath,
+                EXCERPT_MAX_CHARS);
+        String requestHash = sha256Hex(requestExcerpt);
+
+        // 1) 缓存命中（不调 provider、不耗预算，仍写一条 cache_hit=true 的 SUCCEEDED 日志）
+        if (f3Cache != null) {
+            F3ExtractResult cached = f3Cache.getIfPresent(
+                    f3CacheKey(promptVersion, modelId, inputText, profile, clausePath));
+            if (cached != null) {
+                long durationMs = elapsedMs(startNanos);
+                String aiCallId = writeLog(AiPurpose.F3_EXTRACT, null, modelId, promptKey, promptVersion,
+                        "SUCCEEDED", requestHash, requestExcerpt, slotsJson(cached.slots()), 0, 0, 0, durationMs,
+                        true, null, null, null, null);
+                return new F3ExtractResult(true, aiCallId, promptKey, promptVersion, modelId, cached.slots(),
+                        cached.followups(), cached.placeholders(), cached.confidence(), cached.warnings(), null,
+                        0, 0, durationMs, true);
+            }
+        }
+
+        // 2) 预算护栏：不抛出，转成降级结果 + FAILED 日志
+        try {
+            checkBudget();
+        } catch (AiUnavailableException ex) {
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F3_EXTRACT, null, modelId, promptKey, promptVersion,
+                    "FAILED", requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(ex.reason()), errorMessage(ex));
+            return f3FailedResult(aiCallId, promptKey, promptVersion, modelId, ex.reason(), durationMs);
+        }
+
+        // 3) 调用 provider：任何异常都降级为 succeeded=false（不向调用方抛）
+        F3ExtractResult raw;
+        try {
+            raw = provider.extractF3(command);
+        } catch (AiUnavailableException ex) {
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F3_EXTRACT, null, modelId, promptKey, promptVersion,
+                    statusFor(ex.reason()), requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(ex.reason()), errorMessage(ex));
+            return f3FailedResult(aiCallId, promptKey, promptVersion, modelId, ex.reason(), durationMs);
+        } catch (RuntimeException ex) {
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            AiDegradeReason reason = AiDegradeReason.AI_OUTPUT_INVALID;
+            String aiCallId = writeLog(AiPurpose.F3_EXTRACT, null, modelId, promptKey, promptVersion,
+                    "FAILED", requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(reason), "AI 处理异常（" + reason.name() + "）");
+            return f3FailedResult(aiCallId, promptKey, promptVersion, modelId, reason, durationMs);
+        }
+        if (raw == null || !raw.succeeded()) {
+            AiDegradeReason reason = raw == null || raw.degradeReason() == null
+                    ? AiDegradeReason.AI_OUTPUT_INVALID : raw.degradeReason();
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F3_EXTRACT, null, modelId, promptKey, promptVersion,
+                    statusFor(reason), requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(reason), "模型未返回有效结果（" + reason.name() + "）");
+            return f3FailedResult(aiCallId, promptKey, promptVersion, modelId, reason, durationMs);
+        }
+
+        // 4) 成功：注入扫描告警（inputText）+ 日志 + 回填 aiCallId + 写缓存
+        int promptTokens = Math.max(0, raw.promptTokens());
+        int completionTokens = Math.max(0, raw.completionTokens());
+        recordCallUsage(promptTokens + completionTokens);
+        long durationMs = raw.durationMs() > 0 ? raw.durationMs() : elapsedMs(startNanos);
+        List<AiWarning> warnings = new ArrayList<>();
+        if (InjectionScanner.suspicious(inputText)) {
+            warnings.add(new AiWarning("INJECTION_SUSPECTED", INJECTION_WARNING_MESSAGE));
+        }
+        String responseExcerpt = clip(slotsJson(raw.slots()), EXCERPT_MAX_CHARS);
+        String aiCallId = writeLog(AiPurpose.F3_EXTRACT, null, modelId, promptKey, promptVersion,
+                "SUCCEEDED", requestHash, requestExcerpt, responseExcerpt,
+                promptTokens, completionTokens, promptTokens + completionTokens, durationMs, false,
+                null, null, null, null);
+        F3ExtractResult result = new F3ExtractResult(true, aiCallId, promptKey, promptVersion, modelId,
+                raw.slots(), raw.followups(), raw.placeholders(), raw.confidence(), List.copyOf(warnings), null,
+                promptTokens, completionTokens, durationMs, false);
+        if (f3Cache != null) {
+            f3Cache.put(f3CacheKey(promptVersion, modelId, inputText, profile, clausePath), result);
+        }
+        return result;
+    }
+
+    private static F3ExtractResult f3FailedResult(String aiCallId, String promptKey, String promptVersion,
+                                                  String modelId, AiDegradeReason reason, long durationMs) {
+        return new F3ExtractResult(false, aiCallId, promptKey, promptVersion, modelId, List.of(), List.of(),
+                List.of(), "LOW", List.of(), reason, 0, 0, durationMs, false);
+    }
+
+    private String slotsJson(List<?> slots) {
+        try {
+            Map<String, Object> root = new LinkedHashMap<>();
+            root.put("slots", slots);
+            return objectMapper.writeValueAsString(root);
+        } catch (RuntimeException ex) {
+            return "{\"slots\":[]}";
+        }
+    }
+
+    // ------------------------------------------------------------------ remediateF4
+
+    @Override
+    public F4RemediateResult remediateF4(F4RemediateCommand command) {
+        if (command == null) {
+            throw new IllegalArgumentException("F4RemediateCommand 不能为空");
+        }
+        if (command.defect() == null || command.defect().isBlank()) {
+            throw new IllegalArgumentException("F4 生成的 defect 不能为空");
+        }
+        String defect = command.defect().strip();
+        String modelId = provider.chatModelId();
+        String promptKey = MarkdownPromptTemplates.F4_REMEDIATE_KEY;
+        String promptVersion = MarkdownPromptTemplates.F4_REMEDIATE_VERSION;
+        long startNanos = System.nanoTime();
+        String requestExcerpt = clip("defect=" + defect + "\nlocation=" + nvl(command.location())
+                + "\nobject=" + nvl(command.objectName()) + "\nclause=" + nvl(command.clauseNo())
+                + "\nseverity=" + nvl(command.severity()), EXCERPT_MAX_CHARS);
+        String requestHash = sha256Hex(requestExcerpt);
+
+        // 1) 缓存命中
+        if (f4Cache != null) {
+            F4RemediateResult cached = f4Cache.getIfPresent(
+                    f4CacheKey(promptVersion, modelId, command));
+            if (cached != null) {
+                long durationMs = elapsedMs(startNanos);
+                String aiCallId = writeLog(AiPurpose.F4_SINGLE, null, modelId, promptKey, promptVersion,
+                        "SUCCEEDED", requestHash, requestExcerpt, measuresJson(cached.corrective()), 0, 0, 0,
+                        durationMs, true, null, null, null, null);
+                return new F4RemediateResult(true, aiCallId, promptKey, promptVersion, modelId,
+                        cached.corrective(), cached.preventive(), cached.extraMeasures(), cached.confidence(),
+                        cached.warnings(), null, 0, 0, durationMs, true);
+            }
+        }
+
+        // 2) 预算护栏
+        try {
+            checkBudget();
+        } catch (AiUnavailableException ex) {
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F4_SINGLE, null, modelId, promptKey, promptVersion,
+                    "FAILED", requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(ex.reason()), errorMessage(ex));
+            return f4FailedResult(aiCallId, promptKey, promptVersion, modelId, ex.reason(), durationMs);
+        }
+
+        // 3) 调用 provider
+        F4RemediateResult raw;
+        try {
+            raw = provider.remediateF4(command);
+        } catch (AiUnavailableException ex) {
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F4_SINGLE, null, modelId, promptKey, promptVersion,
+                    statusFor(ex.reason()), requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(ex.reason()), errorMessage(ex));
+            return f4FailedResult(aiCallId, promptKey, promptVersion, modelId, ex.reason(), durationMs);
+        } catch (RuntimeException ex) {
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            AiDegradeReason reason = AiDegradeReason.AI_OUTPUT_INVALID;
+            String aiCallId = writeLog(AiPurpose.F4_SINGLE, null, modelId, promptKey, promptVersion,
+                    "FAILED", requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(reason), "AI 处理异常（" + reason.name() + "）");
+            return f4FailedResult(aiCallId, promptKey, promptVersion, modelId, reason, durationMs);
+        }
+        if (raw == null || !raw.succeeded()) {
+            AiDegradeReason reason = raw == null || raw.degradeReason() == null
+                    ? AiDegradeReason.AI_OUTPUT_INVALID : raw.degradeReason();
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F4_SINGLE, null, modelId, promptKey, promptVersion,
+                    statusFor(reason), requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(reason), "模型未返回有效结果（" + reason.name() + "）");
+            return f4FailedResult(aiCallId, promptKey, promptVersion, modelId, reason, durationMs);
+        }
+
+        // 4) 成功：注入扫描告警（defect）+ 日志 + 回填 aiCallId + 写缓存
+        int promptTokens = Math.max(0, raw.promptTokens());
+        int completionTokens = Math.max(0, raw.completionTokens());
+        recordCallUsage(promptTokens + completionTokens);
+        long durationMs = raw.durationMs() > 0 ? raw.durationMs() : elapsedMs(startNanos);
+        List<AiWarning> warnings = new ArrayList<>();
+        if (InjectionScanner.suspicious(defect)) {
+            warnings.add(new AiWarning("INJECTION_SUSPECTED", INJECTION_WARNING_MESSAGE));
+        }
+        String responseExcerpt = clip(measuresJson(raw.corrective()), EXCERPT_MAX_CHARS);
+        String aiCallId = writeLog(AiPurpose.F4_SINGLE, null, modelId, promptKey, promptVersion,
+                "SUCCEEDED", requestHash, requestExcerpt, responseExcerpt,
+                promptTokens, completionTokens, promptTokens + completionTokens, durationMs, false,
+                null, null, null, null);
+        F4RemediateResult result = new F4RemediateResult(true, aiCallId, promptKey, promptVersion, modelId,
+                raw.corrective(), raw.preventive(), raw.extraMeasures(), raw.confidence(),
+                List.copyOf(warnings), null, promptTokens, completionTokens, durationMs, false);
+        if (f4Cache != null) {
+            f4Cache.put(f4CacheKey(promptVersion, modelId, command), result);
+        }
+        return result;
+    }
+
+    private static F4RemediateResult f4FailedResult(String aiCallId, String promptKey, String promptVersion,
+                                                    String modelId, AiDegradeReason reason, long durationMs) {
+        return new F4RemediateResult(false, aiCallId, promptKey, promptVersion, modelId, List.of(), List.of(),
+                List.of(), "LOW", List.of(), reason, 0, 0, durationMs, false);
+    }
+
+    private String measuresJson(List<?> measures) {
+        try {
+            Map<String, Object> root = new LinkedHashMap<>();
+            root.put("measures", measures);
+            return objectMapper.writeValueAsString(root);
+        } catch (RuntimeException ex) {
+            return "{\"measures\":[]}";
+        }
+    }
+
+    private static String nvl(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String interpretCacheKey(String promptVersion, String modelId, String clauseId, String clauseNo,
+                                            String profileSummary, String linkedRulesSummary, String supplement) {
+        return sha256Hex(promptVersion + '|' + modelId + '|' + clauseId + '|' + clauseNo + '|'
+                + nullToEmpty(profileSummary) + '|' + nullToEmpty(linkedRulesSummary) + '|'
+                + nullToEmpty(supplement));
+    }
+    private static String f3CacheKey(String promptVersion, String modelId, String inputText,
+                                     String profileSummary, String clauseNoPath) {
+        return sha256Hex(promptVersion + "|" + modelId + "|" + inputText + "|"
+                + profileSummary + "|" + clauseNoPath);
+    }
+
+    private static String f4CacheKey(String promptVersion, String modelId, F4RemediateCommand c) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append(promptVersion).append('|').append(modelId).append('|')
+                .append(nvl(c.issueRef())).append('|').append(nvl(c.defect())).append('|')
+                .append(nvl(c.location())).append('|').append(nvl(c.objectName())).append('|')
+                .append(nvl(c.quantityText())).append('|').append(nvl(c.clauseNo())).append('|')
+                .append(nvl(c.clauseTitle())).append('|').append(nvl(c.clauseExcerpt())).append('|')
+                .append(nvl(c.ruleCode())).append('|').append(nvl(c.ruleLevel())).append('|')
+                .append(nvl(c.ruleSummary())).append('|').append(nvl(c.profileSummary())).append('|')
+                .append(nvl(c.severity()));
+        return sha256Hex(sb.toString());
+    }
+
     // ------------------------------------------------------------------ recordSkipped
 
     @Override
@@ -585,14 +858,6 @@ public class AiInvocationService implements AiGateway {
         }
         sb.append('|').append(profileSummary == null ? "" : profileSummary);
         return sha256Hex(sb.toString());
-    }
-
-    /** F2 解读缓存 key：提示词版本 | 模型 | 条款 | 档案摘要 | 关联规则摘要 | 补充说明（档案/提示词变化即失效）。 */
-    private static String interpretCacheKey(String promptVersion, String modelId, String clauseId, String clauseNo,
-                                            String profileSummary, String linkedRulesSummary, String supplement) {
-        return sha256Hex(promptVersion + '|' + modelId + '|' + clauseId + '|' + clauseNo + '|'
-                + nullToEmpty(profileSummary) + '|' + nullToEmpty(linkedRulesSummary) + '|'
-                + nullToEmpty(supplement));
     }
 
     private static String candidateIds(List<F1Source> candidates) {

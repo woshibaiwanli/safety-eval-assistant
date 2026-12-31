@@ -6,6 +6,10 @@ import com.sae.ai.api.F1RerankCommand;
 import com.sae.ai.api.F1RerankResult;
 import com.sae.ai.api.F2InterpretCommand;
 import com.sae.ai.api.F2InterpretResult;
+import com.sae.ai.api.F3ExtractCommand;
+import com.sae.ai.api.F3ExtractResult;
+import com.sae.ai.api.F4RemediateCommand;
+import com.sae.ai.api.F4RemediateResult;
 
 /**
  * 模型适配端口（内部 SPI，只在 ai 模块内使用；对外唯一入口是 {@code com.sae.ai.api.AiGateway}）。
@@ -32,4 +36,9 @@ public interface AiProvider {
 
     /** F2 条款解读；失败抛 {@code AiUnavailableException}（由调用方转成 succeeded=false 并留痕）。返回 json 为模型原始输出。 */
     F2InterpretResult interpretF2(F2InterpretCommand command);
+    /** F3 六要素抽取；失败抛 {@code AiUnavailableException}（由调用方转成 succeeded=false 并留痕）。 */
+    F3ExtractResult extractF3(F3ExtractCommand command);
+
+    /** F4-1 单条整改生成；失败抛 {@code AiUnavailableException}（由调用方转成 succeeded=false 并留痕）。 */
+    F4RemediateResult remediateF4(F4RemediateCommand command);
 }
