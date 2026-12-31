@@ -4,7 +4,7 @@
 
 > **项目定位**：Java 全栈方向学生的单人练手项目；不会投入真实业务使用，演示数据自拟，但按“可上线”的工程标准规划、实现与验收。
 >
-> **当前状态**：规划 v1.0 已确认；**M0（工程基座，`v0.0.1-m0`）、M1（工程底座、认证与项目档案，`v0.1.0-m1`）与 M2（知识库、标准解析与规则库，`v0.2.0-m2`）已完成**（2026-12-30）。现在可以本地启动并登录：维护项目与企业档案；一键导入合成演示数据；上传/解析/校对/发布标准并维护评分规则。检索与问题单（M3 起）尚未开始。
+> **当前状态**：规划 v1.0 已确认；**M0（工程基座，`v0.0.1-m0`）、M1（工程底座、认证与项目档案，`v0.1.0-m1`）、M2（知识库、标准解析与规则库，`v0.2.0-m2`）与 M3（检索、F1 问题匹配与评测，`v0.3.0-m3`）已完成**（2026-12-31）。现在可以本地启动并登录：维护项目与企业档案；一键导入合成演示数据；上传/解析/校对/发布标准并维护评分规则；用自然语言提问检索已发布标准（混合检索 + 证据阈值拒答 + 可回链原文/页码/条款），并在「标准匹配」「检索测试」页查看候选、依据、降级与反馈。问题单与扣分（M5 起）尚未开始。
 
 ## 先看什么
 
@@ -40,8 +40,8 @@
 | M0 工程基座（骨架、依赖探针、CI、ADR、演示数据规格 v0） | `v0.0.1-m0` | 已完成（2026-12-30） |
 | M1 工程底座、认证与项目档案 | `v0.1.0-m1` | 已完成（2026-12-30） |
 | M2 知识库、标准解析与规则库 | `v0.2.0-m2` | **已完成（2026-12-30）** |
-| M3 检索、F1 匹配与评测 | `v0.3.0-m3` | 未开始（下一步） |
-| M4 F2 条款解读（MVP+） | `v0.4.0-m4` | 未开始 |
+| M3 检索、F1 匹配与评测 | `v0.3.0-m3` | **已完成（2026-12-31）** |
+| M4 F2 条款解读（MVP+） | `v0.4.0-m4` | 未开始（下一步） |
 | M5 规范化/扣分/复核台账 + F4 单条（MVP 完成） | `v0.5.0-m5` | 未开始 |
 | M6 F4 批量整改与异步任务 | `v0.6.0-m6` | 未开始 |
 | M7 质量加固、部署与验收发布 | `v1.0.0` | 未开始 |
@@ -55,6 +55,16 @@
 - 项目与企业档案：任何登录用户可维护；`If-Match` 乐观锁（冲突 409 + `currentVersion`）；企业档案 6 项完整性 `missingFields`。
 - 审计：登录成功/失败/限速/登出/改密、用户与项目与档案变更全部落 `audit_event`；ADMIN 可按分类/类型/操作者/对象/日期查询。
 - 前端：`/login`、强制改密弹窗（不可关闭）、`/workbench` 骨架、`/projects`（筛选/分页/新建）、`/projects/:id`（基本信息 + 企业档案表单）、`/403`、`/404`；STUB 全局横幅；Axios 统一 Problem Details / CSRF 重取重放 / 401 处理。
+
+**M3 已实现的能力**（细节见 [`CHANGELOG.md`](CHANGELOG.md)，验收映射见 [`docs/09-M3验收记录.md`](docs/09-M3验收记录.md)，评测方法与报告见 [`docs/eval/README.md`](docs/eval/README.md)）：
+
+- 数据库（Flyway `V8`–`V10`）：`ai_call_log`（每次模型/嵌入调用与“拒答跳过”留痕：用途、模型、耗时、token、缓存、降级原因）、`retrieval_log`（每次检索的入参、范围、分数、是否拒答/降级、AI 状态）、`retrieval_feedback`（候选与拒答的人工反馈：不相关/跨行业/条款号错/引文不符，状态 `PENDING/ACCEPTED/REJECTED`）；`kb_chunk_embedding` 加 HNSW 余弦索引；`V10` 把 `ai_call_log.status` 放宽到 `varchar(32)` 以容纳 `REJECTED_INSUFFICIENT_EVIDENCE`。
+- AI 网关（`ai`）：`AiGateway` 自有端口（embedding 查询/文档向量化、F1 重排、拒答留痕），两种模式按 `SAE_AI_MODE` 切换：默认 `STUB`（字符 unigram+bigram 特征哈希到 1024 维确定性向量 + 规则化重排，零成本、无外网、可重复）；`REAL` 走 OpenAI 兼容 `/embeddings` 与 `/chat/completions`（`AI_BASE_URL`/`AI_API_KEY`/模型名，缺配置时调用即降级、不阻止启动、不落密钥）；超时/限流/输出非法/预算耗尽逐项映射为降级原因；进程内 Caffeine 缓存与按日调用数/token 预算护栏（`sae.ai.daily-call-limit`、`daily-token-budget`）；提示词模板 `prompts/f1-match/v1.md`（`f1-match@v1`），注入扫描 `InjectionScanner`；`GET /api/ai/calls`、`GET /api/ai/calls/{aiCallId}`（ADMIN 全部、评估员仅本人；不含任何密钥）。
+- 检索与 F1 匹配（`retrieval`）：查询归一化 + 术语表扩展（`retrieval/glossary.txt` 12 条，如 灭火器→灭火器材/消防器材）+ 停用字 bigram 切词；关键词通道（条款号/标题/正文 ILIKE + trgm 相似度，按命中查询词数粗排）+ 向量通道（pgvector 余弦，HNSW，按 `embedding_model_id` 过滤）经 RRF（k=60）融合；默认只检索“当前版本 + 生效条款且已发布”的切片，默认包含已校对的自定义标准并打 `CUSTOM_UNVERIFIED` 提醒，`includeHistory`/`mandatoryOnly`/`industry`/`domain`/`libraryIds` 可过滤；证据分 `0.6*余弦 + 0.4*min(命中词数/2,1)` 与 `0.45` 阈值，外加 `keywordHitCount==0 && top1Cosine<0.50` 等规则，未过阈值直接拒答（`INSUFFICIENT_EVIDENCE` + `insufficientReason` + 已检索范围 `searchScope` + 建议动作 `ADD_KEYWORDS`/`MANUAL_PICK_CLAUSE`/`UPLOAD_STANDARD`/`ENABLE_HISTORY`/`RETRY`），不返回“最像的一条”；通过阈值后调重排模型，输出每候选 `relevance`（STRONG/WEAK/NONE）、`confidence`、`matchReason`，`NONE` 丢弃，仍无可靠依据转拒答；每条候选带 `clauseId/standardVersionId/standardNo/versionLabel/effectStatus/anchors(页码+字符偏移)/quote（条款原文）/chunkId/scoreBreakdown/source(KEYWORD|VECTOR|BOTH)/linkedRules`，`ai.citations` 与 items 对齐；Embedding 不可用 → 仅关键词并标 `DEGRADED/EMBEDDING_UNAVAILABLE`；重排不可用/超时/限流/输出非法/未配置 → 候选照常返回 + `aiStatus=NOT_GENERATED` + `degradeReason`；AI 永不产出分值/等级（响应无 `points/score/level` 字段），疑似注入输入/输出打 `INJECTION_SUSPECTED` 并只当数据；返回 `topScore/threshold/top1Cosine/keywordHitCount/evidenceScore/expandedTerms/retrievalLogId/tookMs/timing`；`/test` 额外返回 `rawScores`（仅 ADMIN）。
+- 索引任务（`KB_INDEX`）：发布标准（`kb` 发布流程）、演示数据导入后自动提交；按版本分批（每批 32 条）向量化并写入 `kb_chunk_embedding`（同版本同模型旧向量置 `is_active=false` 后插入新行，回写 `standard_version.embedding_model_id/index_version/chunk_count`），幂等可重跑；`POST /api/retrieval/index`（ADMIN，body `{versionId}` 或 `{all:true}` 或 `{}`，支持 `Idempotency-Key`）→ 202 + 任务；`GET /api/retrieval/status`（ADMIN：模式/模型/文档/版本/条款/切片/已索引切片/术语表数）。
+- 反馈与审计：`POST /api/retrieval/feedback`（登录，reason ∈ `NOT_RELEVANT/CROSS_INDUSTRY/WRONG_CLAUSE_NO/QUOTE_MISMATCH`，可带 `retrievalLogId`/`clauseId`/`note`）、`GET /api/retrieval/feedback?mine&state`（评估员仅自己、ADMIN 可看全部）；审计 `RETRIEVAL_FEEDBACK_CREATED`、`RETRIEVAL_INDEX_REQUESTED`。
+- 前端：`/match`（「标准匹配」：自然语言提问 → 候选卡片带条款号/标题/版本/生效状态/命中的规则/原文引文/置信度与匹配理由/回链锚点/分数拆解；拒答面板显示原因、已检索范围与建议动作；降级横幅区分 AI 不可用与仅关键词；筛选面板支持标准范围、行业、领域、是否含历史/仅强制/含自定义标准；每条候选可提交反馈；AI 调用留痕与检索日志编号）、`/kb/retrieval-test`（「检索测试」仅 ADMIN：原始分数表 `rawScores`、耗时分解、降级与警告、术语扩展、可一键重建索引并轮询任务；评估员访问跳 `/403`）。
+- 评测：`backend/src/test/resources/golden/golden-set.jsonl` 扩到 **105 条**（检索 55 = 应命中 30（条款号精确 5/口语 15/多条款 10）+ 跨行业干扰 10 + 库外 10 + 注入 5；扣分 30；不编造 10；整改 10），与演示库条款正文最大字符重合率 0.2857（< 0.30），冻结为 `datasetVersion=v1`；`com.sae.eval.RetrievalEvalIT` 驱动 `POST /api/retrieval/search` 实测 55 条检索样本并断言六项指标；`-Deval.write=true` 输出 `docs/eval/reports/<yyyyMMdd-HHmm>-<modelId>.md/.json` 与 `docs/eval/baseline-v1.json`。STUB 管线版实测（2026-12-31）：Top-3 召回 40/40=1.0000（≥0.85）、MRR@5 0.9875（≥0.75）、引用合法率 450/450=1.0000（硬门禁）、引用忠实度 450/450=1.0000（≥0.95）、库外拒答 10/10=1.0000（≥0.90）、误拒 0/40=0.0000（≤0.20）、注入结构安全 5/5、输入重合率 0.2857（<0.30）。**口径**：合成演示库 + STUB 模式，不代表真实标准库或真实模型表现；真实模型版需配置 `.env`（`SAE_AI_MODE=REAL`、`AI_BASE_URL`、`AI_API_KEY`、`SAE_AI_CHAT_MODEL`、`SAE_AI_EMBEDDING_MODEL`（1024 维））后用同一命令重跑并留档。
 
 **M2 已实现的能力**（细节见 [`CHANGELOG.md`](CHANGELOG.md)，验收映射见 [`docs/08-M2验收记录.md`](docs/08-M2验收记录.md)）：
 
@@ -88,12 +98,16 @@ safety-eval-assistant/
 │       ├── audit/           # 审计写入与查询
 │       ├── file/            # 上传校验、sha256 落盘、鉴权下载
 │       ├── batch/           # job/job_item、租约/重试/取消、JobHandler SPI 与 worker
-│       ├── kb/              # 标准题录/版本/条款/切片、解析、发布校验、停用/替代
-│       ├── rule/            # 评分规则 CRUD、版本发布、Excel 模板与导入
-│       └── demo/            # 合成演示数据一键导入（ADMIN）
-│   └── src/main/resources/db/migration/   # Flyway V1–V7
+│       ├── kb/              # 标准题录/版本/条款/切片、解析、发布校验、停用/替代；检索只读端口
+│       ├── rule/            # 评分规则 CRUD、版本发布、Excel 模板与导入；关联规则只读端口
+│       ├── demo/            # 合成演示数据一键导入（ADMIN），导入后自动提交 KB_INDEX
+│       ├── ai/              # AiGateway 端口、Stub / OpenAI 兼容适配、F1 重排提示词与模板、ai_call_log 与调用记录接口
+│       └── retrieval/       # 混合检索（关键词+向量+RRF）、证据阈值与拒答、降级、F1 编排、KB_INDEX 任务、检索反馈与测试台
+│   └── src/main/resources/db/migration/   # Flyway V1–V10
 │   └── src/main/resources/db/demo/        # 合成演示数据 SQL（demo-data.sql）
-│   └── src/test/...         # 单元/架构/OpenAPI 快照 + Testcontainers 集成测试（共 217 个）
+│   └── src/main/resources/prompts/        # 提示词模板（f1-match/v1.md）
+│   └── src/main/resources/retrieval/      # 检索术语表 glossary.txt
+│   └── src/test/...         # 单元/架构/OpenAPI 快照 + Testcontainers 集成测试（共 352 个；黄金集评测 RetrievalEvalIT）
 ├── frontend/                # Vue 3 + TS + Vite + Element Plus
 │   ├── package.json / vite.config.ts / tsconfig.json / eslint.config.js
 │   └── src/{api,stores,layouts,views,components,utils,types,styles,router}
@@ -137,8 +151,10 @@ cd frontend && npm ci && npm run dev      # 打开 http://localhost:5173
 ```
 
 > 初始管理员只在“库中没有任何用户”时创建一次；创建后建议删掉 `.env` 里的 `SAE_ADMIN_INITIAL_PASSWORD`。
+> 演示数据导入（或发布标准）后会自动提交 `KB_INDEX` 向量索引任务，在「检索测试」页或 `GET /api/jobs` 可见；索引完成后即可在「标准匹配」页提问（例如：`风机机舱里的灭火器压力表看着不正常，平时也没人检查` → 命中 `SYN-LXFD-04-001 风机机舱灭火器配置与检查`；`煤矿瓦斯抽采达标评判怎么做？` → 拒答并给出建议动作）。默认 `SAE_AI_MODE=STUB` 零成本离线可跑；要用真实模型时把 `.env` 切到 `SAE_AI_MODE=REAL` 并填 `AI_BASE_URL`/`AI_API_KEY`/`SAE_AI_CHAT_MODEL`/`SAE_AI_EMBEDDING_MODEL`（1024 维），未配置或调用失败时自动降级并在页面/响应中标注原因。
 > 接口文档（本地）：<http://localhost:8080/swagger-ui.html>（生产不暴露，M7 由 Nginx 不反代）。
 > M2 新增页面：`/kb`（知识库）、`/kb/:docId`（题录详情与版本）、`/kb/versions/:versionId/review`（条款校对与发布）、`/rules`（规则库，仅 ADMIN；评估员访问跳 `/403`）。
+> M3 新增页面：`/match`（标准匹配，所有登录角色）、`/kb/retrieval-test`（检索测试台，仅 ADMIN；评估员访问跳 `/403`）。
 
 ## 测试与校验
 
@@ -154,7 +170,8 @@ cd frontend && npm run lint && npm run typecheck && npm run test:unit && npm run
 cd backend && ./mvnw -B -Dtest=OpenApiSnapshotTest -Dopenapi.write=true test
 ```
 
-2026-12-30 本地结果（M2）：后端 **217 个测试全绿**（Surefire 单元/架构/OpenAPI 快照 105 + Failsafe 集成测试 112，全部集成测试跑在 Testcontainers 的真实 PostgreSQL 16 + pgvector 上；其中 `KbParseIT` 实测 20 页文本 PDF 从上传到解析完成约 1 秒，断言 < 10 秒）；前端 **89 个单测全绿**（10 个测试文件），lint/typecheck/build 通过；另用真实进程 + 打包 jar 做过 70 步端到端冒烟（演示数据导入幂等 → 题录/版本 → PDF 上传/解析/校对/拆分合并/发布校验/发布 → 评估员可见性与越权 404/403 → 停用预览与令牌 → 规则校验/发布/不可原地改/新版本/模板与 Excel 导入 → 文件下载与鉴权 → 审计）。M1 时点结果：后端 57 个测试全绿、前端 23 个单测全绿、15 步 curl 冒烟通过。
+2026-12-31 本地结果（M3）：后端 **352 个测试全绿**（Surefire 单元/架构/OpenAPI 快照 213 + Failsafe 集成测试 139，全部集成测试跑在 Testcontainers 的真实 PostgreSQL 16 + pgvector 上；新增 `AiStubPolicyTest` 17、`AiProviderAdapterTest` 19（JDK HttpServer 假 OpenAI 兼容服务，覆盖超时/限流/输出非法/修复重试/缺配置）、`AiCallLogIT` 8、`QueryNormalizerTest` 10、`RrfFusionTest` 6、`EvidenceJudgeTest` 10、`SearchRequestParserTest` 7、`RuleSummaryFormatterTest` 4、`RetrievalIT` 10、`RetrievalIndexIT` 3、`RetrievalDegradeIT` 2、`RetrievalFeedbackIT` 3、`RetrievalEvalIT` 1（黄金集 105 条）、`EvalMetricsTest` 18、`GoldenSetTest` 15；ArchUnit 16 条）；前端 **121 个单测全绿**（12 个测试文件，含 `utils/retrieval.spec.ts` 22、`api/retrieval.spec.ts` 10），lint/typecheck/build 通过；另用打包 jar + 本地库做过 **50 步** 真实进程冒烟（演示导入 → `KB_INDEX` 重建 → `/status` → 灭火器问题命中 `SYN-LXFD-04-001` 且引文/锚点/规则回链完整 → 精确条款号查询 → 库外拒答与 `aiCallId` 留痕 → 入参校验/过滤 → 注入样本 `INJECTION_SUSPECTED` 且无分值字段 → `/test` rawScores → 反馈 → AI 调用记录 → 评估员权限 403）。黄金集 STUB 管线版指标见 `docs/eval/reports/20261231-1015-stub-chat-v0.md`（六项全达标）。
+2026-12-30 本地结果（M2）：后端 217 个测试全绿、前端 89 个单测全绿、70 步真实进程冒烟通过（详见 `docs/08-M2验收记录.md`）。
 
 ## 注意事项
 

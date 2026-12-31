@@ -666,6 +666,11 @@ public class StandardAppService {
                         + "（" + publishedClauses.size() + " 条条款，" + chunkCount + " 个切片）", 255), detail));
         log.info("标准版本已发布 versionId={} standardNo={} clauseCount={} chunkCount={}", vid, doc.standardNo(),
                 publishedClauses.size(), chunkCount);
+
+        // ⑤ 发布后自动提交向量索引任务（KB_INDEX）：幂等 key = 版本 + 索引版本，重复提交/重试返回同一任务；
+        //    与发布同事务插入 job 行，提交后由 worker 领取（索引失败不影响本次发布结果）。
+        jobService.submit(JobTypes.KB_INDEX, Map.of("versionId", String.valueOf(vid)),
+                "kb-index-" + vid + "-" + indexVersion, actor);
         return toVersionDto(published);
     }
 

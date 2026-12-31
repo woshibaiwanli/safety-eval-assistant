@@ -94,13 +94,38 @@ public abstract class IntegrationTestBase {
 
     @BeforeEach
     void resetDatabase() {
-        jdbcTemplate.execute("TRUNCATE TABLE audit_event, project, enterprise_profile, app_user,"
-                + " file_object, standard_document, standard_version, kb_clause, kb_chunk, kb_chunk_embedding,"
-                + " scoring_rule, job, job_item RESTART IDENTITY CASCADE");
+        truncateAllWithRetry();
         insertUser(ADMIN_USERNAME, ADMIN_HASH, "系统管理员", "ADMIN", false);
         insertUser(ASSESSOR_USERNAME, ASSESSOR_HASH, "演示评估员", "ASSESSOR", false);
         // 登录限速是进程内单例（生产语义），测试之间必须清空，否则互相污染
         loginThrottle.clear();
+    }
+
+    /**
+     * 清空全部业务表。后台任务 worker 可能仍在执行上一用例提交的任务（如演示导入/发布自动提交的 KB_INDEX、KB_PARSE），
+     * 此时 TRUNCATE 需要 AccessExclusiveLock，会与 worker 的行锁互相等待而报死锁/锁超时；
+     * 因此失败时短暂退避重试（worker 任务都很短，通常 1–2 次重试即可通过）。
+     */
+    private void truncateAllWithRetry() {
+        String sql = "TRUNCATE TABLE audit_event, project, enterprise_profile, app_user,"
+                + " file_object, standard_document, standard_version, kb_clause, kb_chunk, kb_chunk_embedding,"
+                + " scoring_rule, job, job_item, ai_call_log, retrieval_log, retrieval_feedback RESTART IDENTITY CASCADE";
+        org.springframework.dao.DataAccessException last = null;
+        for (int attempt = 1; attempt <= 8; attempt++) {
+            try {
+                jdbcTemplate.execute(sql);
+                return;
+            } catch (org.springframework.dao.DataAccessException ex) {
+                last = ex;
+                try {
+                    Thread.sleep(150L * attempt);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw ex;
+                }
+            }
+        }
+        throw last;
     }
 
     /** 轮询任务直到终态（SUCCEEDED/PARTIAL/FAILED/CANCELLED）；超时抛 AssertionError。 */

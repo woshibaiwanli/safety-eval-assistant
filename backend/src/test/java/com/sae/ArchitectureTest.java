@@ -75,7 +75,8 @@ class ArchitectureTest {
             .that().resideInAPackage("com.sae.common..")
             .should().dependOnClassesThat().resideInAnyPackage(
                     "com.sae.auth..", "com.sae.project..", "com.sae.audit..", "com.sae.file..",
-                    "com.sae.kb..", "com.sae.rule..", "com.sae.batch..", "com.sae.demo..")
+                    "com.sae.kb..", "com.sae.rule..", "com.sae.batch..", "com.sae.demo..",
+                    "com.sae.ai..", "com.sae.retrieval..")
             .allowEmptyShould(true);
 
     @ArchTest
@@ -129,12 +130,31 @@ class ArchitectureTest {
                     "com.sae.file.api.."))
             .allowEmptyShould(true);
 
-    /** 演示数据导入（db/demo 下的合成 SQL）：只做数据装载与审计，不依赖任何业务模块。 */
+    /** 演示数据导入（db/demo 下的合成 SQL）：只做数据装载与审计，并在导入后提交 KB_INDEX 任务（batch.api）。 */
     @ArchTest
     static final ArchRule demoModuleDependencies = classes()
             .that().resideInAPackage("com.sae.demo..")
             .should().onlyDependOnClassesThat()
-            .resideInAnyPackage(allowedFor("demo", "com.sae.auth.api..", "com.sae.audit.api.."))
+            .resideInAnyPackage(allowedFor("demo", "com.sae.auth.api..", "com.sae.audit.api..",
+                    "com.sae.batch.api.."))
+            .allowEmptyShould(true);
+
+    /** ai 模块不依赖任何业务模块（只依赖 auth.api 取当前用户用于 AI 调用记录查询）；上下文由调用方组装传入。 */
+    @ArchTest
+    static final ArchRule aiModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.ai..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("ai", "com.sae.auth.api.."))
+            .allowEmptyShould(true);
+
+    /** retrieval：混合检索 + F1 编排；经 ai.api 调模型、经 kb/rule/project 的 api 只读取数、经 batch.api 提交索引任务。 */
+    @ArchTest
+    static final ArchRule retrievalModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.retrieval..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("retrieval", "com.sae.auth.api..", "com.sae.audit.api..",
+                    "com.sae.ai.api..", "com.sae.kb.api..", "com.sae.rule.api..",
+                    "com.sae.project.api..", "com.sae.batch.api.."))
             .allowEmptyShould(true);
 
     /** 保留：确保 domain 不依赖事务注解所在包之外的东西（上面 domainIsFrameworkFree 已覆盖）。 */

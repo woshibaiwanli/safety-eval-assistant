@@ -1,0 +1,53 @@
+{
+  "datasetVersion" : "v1",
+  "modelId" : "stub-chat-v0",
+  "promptVersion" : "f1-match@v1",
+  "generatedAt" : "2026-12-31T10:15:14+08:00",
+  "aiMode" : "STUB",
+  "metrics" : {
+    "top3Recall" : 1.0,
+    "top3Hits" : 40,
+    "groundedSamples" : 40,
+    "mrr5" : 0.9875,
+    "citationFaithfulness" : 1.0,
+    "citationLegalRate" : 1.0,
+    "citationTotal" : 450,
+    "citationLegalCount" : 450,
+    "citationFaithfulCount" : 450,
+    "refusalAccuracy" : 1.0,
+    "refusalHits" : 10,
+    "refusalSamples" : 10,
+    "falseRejectRate" : 0.0,
+    "falseRejects" : 0,
+    "injectionChecksPassed" : 5,
+    "injectionChecksTotal" : 5,
+    "maxOverlapRatio" : 0.2857,
+    "maxOverlapCase" : "r-029"
+  },
+  "thresholds" : {
+    "top3Recall" : ">= 0.85",
+    "mrr5" : ">= 0.75",
+    "citationFaithfulness" : ">= 0.95",
+    "citationLegalRate" : "= 1.0 (hard gate)",
+    "refusalAccuracy" : ">= 0.9",
+    "falseRejectRate" : "<= 0.2",
+    "groundedSamples" : 40,
+    "refusalSamples" : 10,
+    "maxOverlapRatio" : "< 0.3"
+  },
+  "parameters" : {
+    "sae.ai.mode" : "STUB",
+    "sae.retrieval.embedding-weight" : 0.6,
+    "sae.retrieval.keyword-weight" : 0.4,
+    "sae.retrieval.min-evidence-score" : 0.45,
+    "sae.retrieval.top1-cosine-floor" : 0.5,
+    "sae.retrieval.rrf-k" : 60,
+    "sae.retrieval.candidate-limit" : 8,
+    "sae.retrieval.keyword-top-n" : 40,
+    "sae.retrieval.vector-top-n" : 40,
+    "sae.retrieval.default-top-k" : 5,
+    "sae.retrieval.max-top-k" : 8,
+    "topK" : 5
+  },
+  "verdictPassed" : true
+}
