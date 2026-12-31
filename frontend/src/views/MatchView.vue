@@ -251,6 +251,11 @@ function handleFeedbackSubmitted(payload: { clauseId: string }): void {
   feedbackDone.value = { ...feedbackDone.value, [payload.clauseId]: true };
 }
 
+// ---------- 解读入口（M4）：带 clauseId 跳转条款解读页 ----------
+function goInterpret(item: SearchItem): void {
+  void router.push({ path: '/interpret', query: { clauseId: item.clauseId } });
+}
+
 // ---------- 项目下拉与最近检索 ----------
 const recentSearches = ref<RecentSearch[]>([]);
 
@@ -535,6 +540,7 @@ onBeforeUnmount(() => {
             :item="item"
             :feedback-done="feedbackDone[item.clauseId] === true"
             @feedback="openFeedback"
+            @interpret="goInterpret"
           />
         </template>
 
