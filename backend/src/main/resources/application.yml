@@ -66,6 +66,9 @@ sae:
     admin-initial-password: ${SAE_ADMIN_INITIAL_PASSWORD:}
   ai:
     mode: ${SAE_AI_MODE:STUB}
+    # REAL 模式（OpenAI 兼容接口）才使用；密钥只来自 .env/环境变量，不入库、不进日志、不进响应
+    base-url: ${AI_BASE_URL:}
+    api-key: ${AI_API_KEY:}
     connect-timeout-ms: ${SAE_AI_CONNECT_TIMEOUT_MS:5000}
     read-timeout-ms: ${SAE_AI_READ_TIMEOUT_MS:25000}
     sync-hard-timeout-ms: ${SAE_AI_SYNC_HARD_TIMEOUT_MS:60000}
@@ -75,9 +78,27 @@ sae:
     daily-token-budget: ${SAE_AI_DAILY_TOKEN_BUDGET:500000}
     daily-call-limit: ${SAE_AI_DAILY_CALL_LIMIT:300}
     cache-enabled: ${SAE_AI_CACHE_ENABLED:true}
+    cache-ttl-hours: ${SAE_AI_CACHE_TTL_HOURS:24}
     embedding-dim: ${SAE_AI_EMBEDDING_DIM:1024}
+    embedding-batch-size: ${SAE_AI_EMBEDDING_BATCH_SIZE:32}
+    rerank-max-candidates: ${SAE_AI_RERANK_MAX_CANDIDATES:8}
     chat-model: ${SAE_AI_CHAT_MODEL:}
     embedding-model: ${SAE_AI_EMBEDDING_MODEL:}
+  retrieval:
+    keyword-top-n: ${SAE_RETRIEVAL_KEYWORD_TOP_N:40}
+    vector-top-n: ${SAE_RETRIEVAL_VECTOR_TOP_N:40}
+    rrf-k: ${SAE_RETRIEVAL_RRF_K:60}
+    default-top-k: ${SAE_RETRIEVAL_DEFAULT_TOP_K:5}
+    max-top-k: ${SAE_RETRIEVAL_MAX_TOP_K:8}
+    # RRF 之后进入重排的候选上限（≤8）
+    candidate-limit: ${SAE_RETRIEVAL_CANDIDATE_LIMIT:8}
+    # 阈值（M3 用黄金集校准）：evidenceScore = embedding-weight * top1Cosine + keyword-weight * min(keywordHitCount/2, 1)
+    embedding-weight: ${SAE_RETRIEVAL_EMBEDDING_WEIGHT:0.6}
+    keyword-weight: ${SAE_RETRIEVAL_KEYWORD_WEIGHT:0.4}
+    min-evidence-score: ${SAE_RETRIEVAL_MIN_EVIDENCE_SCORE:0.45}
+    top1-cosine-floor: ${SAE_RETRIEVAL_TOP1_COSINE_FLOOR:0.50}
+    # 术语/别名表（≤50 条，`词=别名1,别名2` 每行一条；仅扩展关键词通道，不改写用户输入）
+    glossary: ${SAE_RETRIEVAL_GLOSSARY:classpath:retrieval/glossary.txt}
   security:
     session-timeout-min: ${SAE_SECURITY_SESSION_TIMEOUT_MIN:30}
     login-max-failures: ${SAE_SECURITY_LOGIN_MAX_FAILURES:5}

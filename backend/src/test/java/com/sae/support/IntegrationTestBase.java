@@ -96,7 +96,7 @@ public abstract class IntegrationTestBase {
     void resetDatabase() {
         jdbcTemplate.execute("TRUNCATE TABLE audit_event, project, enterprise_profile, app_user,"
                 + " file_object, standard_document, standard_version, kb_clause, kb_chunk, kb_chunk_embedding,"
-                + " scoring_rule, job, job_item RESTART IDENTITY CASCADE");
+                + " scoring_rule, job, job_item, ai_call_log, retrieval_log, retrieval_feedback RESTART IDENTITY CASCADE");
         insertUser(ADMIN_USERNAME, ADMIN_HASH, "系统管理员", "ADMIN", false);
         insertUser(ASSESSOR_USERNAME, ASSESSOR_HASH, "演示评估员", "ASSESSOR", false);
         // 登录限速是进程内单例（生产语义），测试之间必须清空，否则互相污染
