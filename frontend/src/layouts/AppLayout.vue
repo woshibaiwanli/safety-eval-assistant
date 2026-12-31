@@ -12,15 +12,17 @@ const router = useRouter();
 const auth = useAuthStore();
 const meta = useMetaStore();
 
-/** 菜单：规则库仅 ADMIN 可见 */
+/** 菜单：标准匹配所有登录角色可见；规则库、检索测试仅 ADMIN 可见 */
 const navItems = computed(() => {
   const items = [
     { path: '/workbench', label: '工作台' },
     { path: '/projects', label: '项目' },
+    { path: '/match', label: '标准匹配' },
     { path: '/kb', label: '知识库' },
   ];
   if (auth.hasRole('ADMIN')) {
     items.push({ path: '/rules', label: '规则库' });
+    items.push({ path: '/kb/retrieval-test', label: '检索测试' });
   }
   return items;
 });
@@ -30,11 +32,17 @@ const activeNav = computed(() => {
   if (path.startsWith('/projects')) {
     return '/projects';
   }
+  if (path.startsWith('/kb/retrieval-test')) {
+    return '/kb/retrieval-test';
+  }
   if (path.startsWith('/kb')) {
     return '/kb';
   }
   if (path.startsWith('/rules')) {
     return '/rules';
+  }
+  if (path.startsWith('/match')) {
+    return '/match';
   }
   return path;
 });
