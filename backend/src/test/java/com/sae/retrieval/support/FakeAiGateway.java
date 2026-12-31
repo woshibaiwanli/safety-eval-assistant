@@ -11,6 +11,8 @@ import com.sae.ai.api.F1RerankCommand;
 import com.sae.ai.api.F1RerankItem;
 import com.sae.ai.api.F1RerankResult;
 import com.sae.ai.api.F1Source;
+import com.sae.ai.api.F2InterpretCommand;
+import com.sae.ai.api.F2InterpretResult;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -233,6 +235,16 @@ public class FakeAiGateway implements AiGateway {
                 command.refId(), null, null);
         return new F1RerankResult(true, aiCallId, PROMPT_KEY, PROMPT_VERSION, CHAT_MODEL, items, overall,
                 warnings, null, promptTokens, completionTokens, durationMs, false);
+    }
+
+    /**
+     * F2 条款解读：检索测试不会调用它；返回 succeeded=false（AI_NOT_CONFIGURED）的合法 record，
+     * 仅保证 AiGateway 新增方法后测试上下文编译完整。
+     */
+    @Override
+    public F2InterpretResult interpretF2(F2InterpretCommand command) {
+        return new F2InterpretResult(false, null, "f2-interpret", "f2-interpret@v1", CHAT_MODEL,
+                null, "LOW", List.of(), "AI_NOT_CONFIGURED", 0, 0, 0L, false);
     }
 
     @Override

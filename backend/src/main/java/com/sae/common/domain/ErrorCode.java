@@ -79,7 +79,11 @@ public enum ErrorCode {
     AI_4003("SAE-AI-4003", 502, "AI 输出不合法（JSON/引用校验失败）"),
     AI_4004("SAE-AI-4004", 503, "AI 日预算或调用次数已用完"),
     AI_4005("SAE-AI-4005", 503, "未配置真实模型（REAL 模式缺 Key/模型名）"),
-    AI_4006("SAE-AI-4006", 404, "AI 调用记录不存在或无权访问");
+    AI_4006("SAE-AI-4006", 404, "AI 调用记录不存在或无权访问"),
+
+    // ---------- 条款解读与笔记（INT，M4） ----------
+    INT_1001("SAE-INT-1001", 400, "条款解读或笔记入参非法（clauseId/projectId 非数字、supplement 超 500 字、笔记内容空或超 5000 字）"),
+    INT_2001("SAE-INT-2001", 404, "项目、条款或笔记不存在/不可解读");
 
     private final String code;
     private final int httpStatus;

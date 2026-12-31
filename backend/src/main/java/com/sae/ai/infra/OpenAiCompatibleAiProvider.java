@@ -8,7 +8,10 @@ import com.sae.ai.api.F1RerankCommand;
 import com.sae.ai.api.F1RerankItem;
 import com.sae.ai.api.F1RerankResult;
 import com.sae.ai.api.F1Source;
+import com.sae.ai.api.F2InterpretCommand;
+import com.sae.ai.api.F2InterpretResult;
 import com.sae.ai.app.AiProvider;
+import com.sae.ai.domain.F2PromptTemplates;
 import com.sae.ai.domain.PromptTemplates;
 import com.sae.ai.domain.TokenEstimator;
 import java.net.SocketTimeoutException;
@@ -53,6 +56,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
             "未配置真实模型：请检查 .env 的 AI_BASE_URL / AI_API_KEY / 模型名";
     private static final Set<String> RELEVANCE_VALUES = Set.of("STRONG", "WEAK", "NONE");
     private static final Set<String> CONFIDENCE_VALUES = Set.of("HIGH", "MEDIUM", "LOW");
+    private static final Set<String> CHECKLIST_TYPES = Set.of("DOCUMENT", "SITE", "PERSON");
     private static final int REASON_MAX_CHARS = 120;
 
     private final AiProperties props;
@@ -358,8 +362,7 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
         return strongCount > 0 ? "MEDIUM" : "LOW";
     }
 
-    private String buildUserPrompt(F1RerankCommand command, List<F1Source> candidates, String query) {
-        StringBuilder sb = new StringBuilder(512);
+    private String buildUserPrompt(F1RerankCommand command, List<F1Source> candidates, String query) {        StringBuilder sb = new StringBuilder(512);
         sb.append("<sources>\n");
         for (int i = 0; i < candidates.size(); i++) {
             F1Source s = candidates.get(i);
@@ -379,6 +382,216 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
             sb.append(escapeXml(s.clauseId())).append(": ").append(escapeXml(String.join("、", terms))).append("\n");
         }
         sb.append("</matched_terms>");
+        return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ interpretF2
+
+    /**
+     * F2 条款解读（m4-spec §2）：system = f2-interpret 提示词；user = 四段数据（clause/profile/rules/supplement）。
+     * Schema 校验失败做 1 次修复重试，仍失败抛 {@code AiUnavailableException(AI_OUTPUT_INVALID)}；
+     * 返回的 json 为模型原始输出（去围栏后），解析与引用校验由 interpret 模块负责。
+     */
+    @Override
+    public F2InterpretResult interpretF2(F2InterpretCommand command) {
+        requireConfigured();
+        long startNanos = System.nanoTime();
+
+        List<Map<String, Object>> messages = new ArrayList<>();
+        messages.add(message("system", F2PromptTemplates.get().systemPrompt()));
+        messages.add(message("user", buildF2UserPrompt(command)));
+
+        F2ParseOutcome first = callAndParseF2(messages);
+        int promptTokens = first.promptTokens();
+        int completionTokens = first.completionTokens();
+
+        if (first.json() == null) {
+            // 1 次修复重试：追加 assistant（上次原文）+ user（修复指令）
+            messages.add(message("assistant", first.rawContent() == null ? "" : first.rawContent()));
+            messages.add(message("user",
+                    "上一次输出不合法：" + first.error() + "。只返回符合 Schema 的 JSON，不要其他文字。"));
+            F2ParseOutcome second = callAndParseF2(messages);
+            promptTokens += second.promptTokens();
+            completionTokens += second.completionTokens();
+            if (second.json() == null) {
+                throw new AiUnavailableException(AiDegradeReason.AI_OUTPUT_INVALID,
+                        "模型输出不合法（修复重试后仍不合法）：" + second.error());
+            }
+            return buildF2Result(second.json(), promptTokens, completionTokens, startNanos);
+        }
+        return buildF2Result(first.json(), promptTokens, completionTokens, startNanos);
+    }
+
+    private F2ParseOutcome callAndParseF2(List<Map<String, Object>> messages) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", props.chatModel());
+        body.put("messages", messages);
+        body.put("temperature", 0);
+        body.put("max_tokens", props.maxOutputTokens());
+        body.put("response_format", Map.of("type", "json_object"));
+        String response = postJson("/chat/completions", objectMapper.writeValueAsString(body));
+
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(response);
+        } catch (RuntimeException ex) {
+            return new F2ParseOutcome(null, null, "响应不是合法 JSON", estimatePromptTokens(messages), 1);
+        }
+        int promptTokens = intOrMinusOne(root.path("usage").path("prompt_tokens"));
+        int completionTokens = intOrMinusOne(root.path("usage").path("completion_tokens"));
+
+        JsonNode choices = root.path("choices");
+        if (!choices.isArray() || choices.isEmpty()) {
+            return new F2ParseOutcome(null, null, "响应缺少 choices",
+                    promptTokens >= 0 ? promptTokens : estimatePromptTokens(messages),
+                    completionTokens >= 0 ? completionTokens : 0);
+        }
+        JsonNode contentNode = choices.get(0).path("message").path("content");
+        if (!contentNode.isString()) {
+            return new F2ParseOutcome(null, null, "choices[0].message.content 缺失或不是字符串",
+                    promptTokens >= 0 ? promptTokens : estimatePromptTokens(messages),
+                    completionTokens >= 0 ? completionTokens : 0);
+        }
+        String content = contentNode.asString();
+        if (content == null || content.isBlank()) {
+            return new F2ParseOutcome(null, null, "模型返回空内容",
+                    promptTokens >= 0 ? promptTokens : estimatePromptTokens(messages),
+                    completionTokens >= 0 ? completionTokens : 0);
+        }
+
+        ParsedF2 parsed = parseF2Json(content);
+        if (promptTokens < 0) {
+            promptTokens = estimatePromptTokens(messages);
+        }
+        if (completionTokens < 0) {
+            completionTokens = TokenEstimator.estimate(content);
+        }
+        return new F2ParseOutcome(parsed.value(), content, parsed.error(), promptTokens, completionTokens);
+    }
+
+    /** 解析并校验 F2 输出 Schema（不合法返回 error，value 为 null）。 */
+    private ParsedF2 parseF2Json(String content) {
+        String json = stripCodeFences(content);
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(json);
+        } catch (RuntimeException ex) {
+            return ParsedF2.error("输出不是合法 JSON");
+        }
+        if (root == null || !root.isObject()) {
+            return ParsedF2.error("输出顶层必须是 JSON 对象");
+        }
+        JsonNode scope = root.path("applicableScope");
+        if (!scope.isString() || scope.asString().isBlank()) {
+            return ParsedF2.error("applicableScope 缺失或不是字符串");
+        }
+        JsonNode points = root.path("requirementPoints");
+        if (!points.isArray()) {
+            return ParsedF2.error("缺少 requirementPoints 数组");
+        }
+        for (int i = 0; i < points.size(); i++) {
+            JsonNode node = points.get(i);
+            if (node == null || !node.isObject()) {
+                return ParsedF2.error("requirementPoints[" + i + "] 不是对象");
+            }
+            if (!node.path("text").isString() || node.path("text").asString().isBlank()) {
+                return ParsedF2.error("requirementPoints[" + i + "].text 缺失或不是字符串");
+            }
+            JsonNode sourceLabel = node.path("sourceLabel");
+            if (!sourceLabel.isMissingNode() && !sourceLabel.isNull()) {
+                String label = sourceLabel.isString() ? sourceLabel.asString().trim().toUpperCase(Locale.ROOT) : "";
+                if (!"ORIGINAL".equals(label) && !"INFERENCE".equals(label)) {
+                    return ParsedF2.error("requirementPoints[" + i + "].sourceLabel 取值非法：" + clip(label, 32));
+                }
+            }
+            JsonNode quote = node.path("quote");
+            if (!quote.isMissingNode() && !quote.isNull() && !quote.isString()) {
+                return ParsedF2.error("requirementPoints[" + i + "].quote 必须是字符串或 null");
+            }
+        }
+        JsonNode checklist = root.path("checklist");
+        if (!checklist.isArray()) {
+            return ParsedF2.error("缺少 checklist 数组");
+        }
+        for (int i = 0; i < checklist.size(); i++) {
+            JsonNode node = checklist.get(i);
+            if (node == null || !node.isObject()) {
+                return ParsedF2.error("checklist[" + i + "] 不是对象");
+            }
+            String type = node.path("type").isString()
+                    ? node.path("type").asString().trim().toUpperCase(Locale.ROOT) : "";
+            if (!CHECKLIST_TYPES.contains(type)) {
+                return ParsedF2.error("checklist[" + i + "].type 取值非法（须为 DOCUMENT/SITE/PERSON）");
+            }
+            for (String field : new String[]{"object", "action", "evidence", "judgment", "sampling"}) {
+                if (!node.path(field).isString()) {
+                    return ParsedF2.error("checklist[" + i + "]." + field + " 缺失或不是字符串");
+                }
+            }
+        }
+        JsonNode issues = root.path("commonIssues");
+        if (!issues.isArray()) {
+            return ParsedF2.error("缺少 commonIssues 数组");
+        }
+        for (int i = 0; i < issues.size(); i++) {
+            JsonNode node = issues.get(i);
+            if (node == null || !node.isObject()) {
+                return ParsedF2.error("commonIssues[" + i + "] 不是对象");
+            }
+            if (!node.path("text").isString()) {
+                return ParsedF2.error("commonIssues[" + i + "].text 缺失或不是字符串");
+            }
+            String source = node.path("source").isString()
+                    ? node.path("source").asString().trim().toUpperCase(Locale.ROOT) : "";
+            if (!"RULE_KB".equals(source) && !"AI_INFERENCE".equals(source)) {
+                return ParsedF2.error("commonIssues[" + i + "].source 取值非法（须为 RULE_KB/AI_INFERENCE）");
+            }
+            JsonNode ruleCode = node.path("ruleCode");
+            if (!ruleCode.isMissingNode() && !ruleCode.isNull() && !ruleCode.isString()) {
+                return ParsedF2.error("commonIssues[" + i + "].ruleCode 必须是字符串或 null");
+            }
+        }
+        JsonNode responsibilities = root.path("responsibilities");
+        if (!responsibilities.isArray()) {
+            return ParsedF2.error("缺少 responsibilities 数组");
+        }
+        for (int i = 0; i < responsibilities.size(); i++) {
+            JsonNode node = responsibilities.get(i);
+            if (node == null || !node.isObject() || !node.path("role").isString() || !node.path("reason").isString()) {
+                return ParsedF2.error("responsibilities[" + i + "] 需要 role/reason 字符串");
+            }
+        }
+        JsonNode uncertainties = root.path("uncertainties");
+        if (!uncertainties.isArray()) {
+            return ParsedF2.error("缺少 uncertainties 数组");
+        }
+        for (int i = 0; i < uncertainties.size(); i++) {
+            JsonNode node = uncertainties.get(i);
+            if (node == null || !node.isString()) {
+                return ParsedF2.error("uncertainties[" + i + "] 不是字符串");
+            }
+        }
+        return new ParsedF2(json, null);
+    }
+
+    private F2InterpretResult buildF2Result(String json, int promptTokens, int completionTokens, long startNanos) {
+        long durationMs = elapsedMs(startNanos);
+        return new F2InterpretResult(true, null, F2PromptTemplates.PROMPT_KEY, F2PromptTemplates.PROMPT_VERSION,
+                props.chatModel(), json, "MEDIUM", List.of(), null, promptTokens, completionTokens, durationMs, false);
+    }
+
+    /** F2 user 消息：四段纯数据（clause/profile/rules/supplement），不含任何指令。 */
+    private String buildF2UserPrompt(F2InterpretCommand command) {
+        StringBuilder sb = new StringBuilder(512);
+        sb.append("<clause clauseId=\"").append(escapeXml(command.clauseId()))
+                .append("\" clauseNo=\"").append(escapeXml(command.clauseNo()))
+                .append("\" title=\"").append(escapeXml(command.clauseTitle()))
+                .append("\" standardNo=\"").append(escapeXml(command.standardNo()))
+                .append("\" standardName=\"").append(escapeXml(command.standardName()))
+                .append("\">").append(escapeXml(command.clauseText())).append("</clause>\n");
+        sb.append("<profile>").append(escapeXml(command.profileSummary())).append("</profile>\n");
+        sb.append("<rules>").append(escapeXml(command.linkedRulesSummary())).append("</rules>\n");
+        sb.append("<supplement>").append(escapeXml(command.supplement())).append("</supplement>");
         return sb.toString();
     }
 
@@ -587,5 +800,17 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
         static Parsed error(String message) {
             return new Parsed(null, message);
         }
+    }
+
+    /** F2 输出解析结果：value 为 null 表示不合法（error 给出原因）。 */
+    private record ParsedF2(String value, String error) {
+        static ParsedF2 error(String message) {
+            return new ParsedF2(null, message);
+        }
+    }
+
+    /** 单次 chat 调用 + F2 解析结果；json 为 null 表示输出不合法（error 给出原因）。 */
+    private record F2ParseOutcome(String json, String rawContent, String error,
+                                  int promptTokens, int completionTokens) {
     }
 }

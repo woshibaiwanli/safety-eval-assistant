@@ -13,6 +13,9 @@ import com.sae.ai.api.F1RerankCommand;
 import com.sae.ai.api.F1RerankItem;
 import com.sae.ai.api.F1RerankResult;
 import com.sae.ai.api.F1Source;
+import com.sae.ai.api.F2InterpretCommand;
+import com.sae.ai.api.F2InterpretResult;
+import com.sae.ai.domain.F2PromptTemplates;
 import com.sae.ai.domain.InjectionScanner;
 import com.sae.ai.domain.PromptTemplates;
 import com.sae.ai.domain.TokenEstimator;
@@ -44,6 +47,8 @@ import tools.jackson.databind.ObjectMapper;
  *   <li>rerankF1：校验 1..rerankMaxCandidates 条；任何模型侧失败（含预算耗尽）都不向调用方抛异常，
  *       而是写日志并返回 {@code succeeded=false + degradeReason}；成功时对 query 与所有 reason 做注入扫描，
  *       命中则 warnings 加 {@code INJECTION_SUSPECTED}；</li>
+ *   <li>interpretF2：缓存 key 含提示词版本/模型/条款/档案摘要/规则摘要/补充说明；任何失败都不抛出，
+ *       返回 {@code succeeded=false + degradeReason}；成功时对 supplement 做注入扫描，命中则 warnings 仅 INJECTION_SUSPECTED；</li>
  *   <li>缓存命中：不调 provider、不耗预算，仍写一条 cache_hit=true 的 SUCCEEDED 日志；</li>
  *   <li>recordSkipped：写一条 status=REJECTED_INSUFFICIENT_EVIDENCE 的日志并返回 aiCallId，不计入预算。</li>
  * </ul>
@@ -63,6 +68,7 @@ public class AiInvocationService implements AiGateway {
     private final ObjectMapper objectMapper;
     private final Cache<String, float[]> embedCache;
     private final Cache<String, F1RerankResult> rerankCache;
+    private final Cache<String, F2InterpretResult> interpretCache;
 
     /** 进程内按日预算计数（跨天重置；单实例语义，与 ADR-0009 不引 Redis 一致）。 */
     private final Object budgetLock = new Object();
@@ -80,9 +86,11 @@ public class AiInvocationService implements AiGateway {
             Duration ttl = Duration.ofHours(props.cacheTtlHours());
             this.embedCache = Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(20_000).build();
             this.rerankCache = Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(5_000).build();
+            this.interpretCache = Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(2_000).build();
         } else {
             this.embedCache = null;
             this.rerankCache = null;
+            this.interpretCache = null;
         }
     }
 
@@ -338,6 +346,120 @@ public class AiInvocationService implements AiGateway {
                 List.of(), reason, 0, 0, durationMs, false);
     }
 
+    // ------------------------------------------------------------------ interpretF2
+
+    /**
+     * F2 条款解读（m4-spec §2）：与 rerankF1 同套路——缓存命中不调 provider 不耗预算（仍写 cache_hit 日志），
+     * 预算超限与任何模型侧失败都返回 succeeded=false（不向调用方抛异常）；成功时对 supplement 做注入扫描。
+     * json 为模型原始输出串，解析/Schema/引用校验由 interpret 模块负责。
+     */
+    @Override
+    public F2InterpretResult interpretF2(F2InterpretCommand command) {
+        if (command == null) {
+            throw new IllegalArgumentException("F2InterpretCommand 不能为空");
+        }
+        String clauseId = nullToEmpty(command.clauseId());
+        String clauseNo = nullToEmpty(command.clauseNo());
+        String profile = nullToEmpty(command.profileSummary());
+        String linkedRules = nullToEmpty(command.linkedRulesSummary());
+        String supplement = nullToEmpty(command.supplement());
+        String modelId = provider.chatModelId();
+        String promptKey = F2PromptTemplates.PROMPT_KEY;
+        String promptVersion = F2PromptTemplates.PROMPT_VERSION;
+        long startNanos = System.nanoTime();
+        String requestExcerpt = clip("clauseNo=" + clauseNo + "\nprofile=" + profile, EXCERPT_MAX_CHARS);
+        String requestHash = sha256Hex(requestExcerpt);
+
+        // 1) 缓存命中（同版本条款 + 同档案/规则摘要/补充说明）：不调 provider、不耗预算，仍写一条 cache_hit=true 日志
+        if (interpretCache != null) {
+            F2InterpretResult cached = interpretCache.getIfPresent(
+                    interpretCacheKey(promptVersion, modelId, clauseId, clauseNo, profile, linkedRules, supplement));
+            if (cached != null && cached.succeeded()) {
+                long durationMs = elapsedMs(startNanos);
+                String aiCallId = writeLog(AiPurpose.F2_INTERPRET, null, modelId, promptKey, promptVersion,
+                        "SUCCEEDED", requestHash, requestExcerpt, clip(cached.json(), EXCERPT_MAX_CHARS),
+                        0, 0, 0, durationMs, true, null, null, null, null);
+                return new F2InterpretResult(true, aiCallId, promptKey, promptVersion, modelId, cached.json(),
+                        cached.confidence(), cached.warnings(), null, 0, 0, durationMs, true);
+            }
+        }
+
+        // 2) 预算护栏：超限不抛出，转成降级结果 + FAILED 日志
+        try {
+            checkBudget();
+        } catch (AiUnavailableException ex) {
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F2_INTERPRET, null, modelId, promptKey, promptVersion,
+                    "FAILED", requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(ex.reason()), errorMessage(ex));
+            return failedF2Result(aiCallId, promptKey, promptVersion, modelId, ex.reason(), durationMs);
+        }
+
+        // 3) 调用 provider：任何异常都降级为 succeeded=false（不向调用方抛）
+        F2InterpretResult raw;
+        try {
+            raw = provider.interpretF2(command);
+        } catch (AiUnavailableException ex) {
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F2_INTERPRET, null, modelId, promptKey, promptVersion,
+                    statusFor(ex.reason()), requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(ex.reason()), errorMessage(ex));
+            return failedF2Result(aiCallId, promptKey, promptVersion, modelId, ex.reason(), durationMs);
+        } catch (RuntimeException ex) {
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            AiDegradeReason reason = AiDegradeReason.AI_OUTPUT_INVALID;
+            String aiCallId = writeLog(AiPurpose.F2_INTERPRET, null, modelId, promptKey, promptVersion,
+                    "FAILED", requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(reason), "AI 处理异常（" + reason.name() + "）");
+            return failedF2Result(aiCallId, promptKey, promptVersion, modelId, reason, durationMs);
+        }
+        if (raw == null || !raw.succeeded() || raw.json() == null || raw.json().isBlank()) {
+            AiDegradeReason reason = raw == null || raw.degradeReason() == null || raw.degradeReason().isBlank()
+                    ? AiDegradeReason.AI_OUTPUT_INVALID : AiDegradeReason.valueOf(raw.degradeReason());
+            recordCallUsage(0);
+            long durationMs = elapsedMs(startNanos);
+            String aiCallId = writeLog(AiPurpose.F2_INTERPRET, null, modelId, promptKey, promptVersion,
+                    statusFor(reason), requestHash, requestExcerpt, null, 0, 0, 0, durationMs, false,
+                    null, null, errorCode(reason), "模型未返回有效结果（" + reason.name() + "）");
+            return failedF2Result(aiCallId, promptKey, promptVersion, modelId, reason, durationMs);
+        }
+
+        // 4) 成功：supplement 注入扫描 + 日志 + 回填 aiCallId + 写缓存
+        int promptTokens = Math.max(0, raw.promptTokens());
+        int completionTokens = Math.max(0, raw.completionTokens());
+        recordCallUsage(promptTokens + completionTokens);
+        long durationMs = raw.durationMs() > 0 ? raw.durationMs() : elapsedMs(startNanos);
+        List<AiWarning> warnings = new ArrayList<>();
+        if (InjectionScanner.suspicious(supplement)) {
+            warnings.add(new AiWarning("INJECTION_SUSPECTED", INJECTION_WARNING_MESSAGE));
+        }
+        String finalPromptKey = isBlank(raw.promptKey()) ? promptKey : raw.promptKey();
+        String finalPromptVersion = isBlank(raw.promptVersion()) ? promptVersion : raw.promptVersion();
+        String finalModelId = isBlank(raw.modelId()) ? modelId : raw.modelId();
+        String confidence = isBlank(raw.confidence()) ? "MEDIUM" : raw.confidence();
+        String json = raw.json();
+        String aiCallId = writeLog(AiPurpose.F2_INTERPRET, null, finalModelId, finalPromptKey,
+                finalPromptVersion, "SUCCEEDED", requestHash, requestExcerpt, clip(json, EXCERPT_MAX_CHARS),
+                promptTokens, completionTokens, promptTokens + completionTokens, durationMs, false,
+                null, null, null, null);
+        F2InterpretResult result = new F2InterpretResult(true, aiCallId, finalPromptKey, finalPromptVersion,
+                finalModelId, json, confidence, List.copyOf(warnings), null,
+                promptTokens, completionTokens, durationMs, false);
+        if (interpretCache != null) {
+            interpretCache.put(interpretCacheKey(finalPromptVersion, finalModelId, clauseId, clauseNo, profile,
+                    linkedRules, supplement), result);
+        }
+        return result;
+    }
+
+    private static F2InterpretResult failedF2Result(String aiCallId, String promptKey, String promptVersion,
+                                                    String modelId, AiDegradeReason reason, long durationMs) {
+        return new F2InterpretResult(false, aiCallId, promptKey, promptVersion, modelId, null, "LOW",
+                List.of(), reason == null ? null : reason.name(), 0, 0, durationMs, false);
+    }
+
     // ------------------------------------------------------------------ recordSkipped
 
     @Override
@@ -463,6 +585,14 @@ public class AiInvocationService implements AiGateway {
         }
         sb.append('|').append(profileSummary == null ? "" : profileSummary);
         return sha256Hex(sb.toString());
+    }
+
+    /** F2 解读缓存 key：提示词版本 | 模型 | 条款 | 档案摘要 | 关联规则摘要 | 补充说明（档案/提示词变化即失效）。 */
+    private static String interpretCacheKey(String promptVersion, String modelId, String clauseId, String clauseNo,
+                                            String profileSummary, String linkedRulesSummary, String supplement) {
+        return sha256Hex(promptVersion + '|' + modelId + '|' + clauseId + '|' + clauseNo + '|'
+                + nullToEmpty(profileSummary) + '|' + nullToEmpty(linkedRulesSummary) + '|'
+                + nullToEmpty(supplement));
     }
 
     private static String candidateIds(List<F1Source> candidates) {

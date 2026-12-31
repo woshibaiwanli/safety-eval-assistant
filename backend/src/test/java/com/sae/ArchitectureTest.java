@@ -76,7 +76,7 @@ class ArchitectureTest {
             .should().dependOnClassesThat().resideInAnyPackage(
                     "com.sae.auth..", "com.sae.project..", "com.sae.audit..", "com.sae.file..",
                     "com.sae.kb..", "com.sae.rule..", "com.sae.batch..", "com.sae.demo..",
-                    "com.sae.ai..", "com.sae.retrieval..")
+                    "com.sae.ai..", "com.sae.retrieval..", "com.sae.interpret..")
             .allowEmptyShould(true);
 
     @ArchTest
@@ -155,6 +155,16 @@ class ArchitectureTest {
             .resideInAnyPackage(allowedFor("retrieval", "com.sae.auth.api..", "com.sae.audit.api..",
                     "com.sae.ai.api..", "com.sae.kb.api..", "com.sae.rule.api..",
                     "com.sae.project.api..", "com.sae.batch.api.."))
+            .allowEmptyShould(true);
+
+    /** interpret：F2 条款解读与笔记；经 ai.api 调模型、经 kb/rule/project 的 api 只读取数、经 audit.api 留痕。 */
+    @ArchTest
+    static final ArchRule interpretModuleDependencies = classes()
+            .that().resideInAPackage("com.sae.interpret..")
+            .should().onlyDependOnClassesThat()
+            .resideInAnyPackage(allowedFor("interpret", "com.sae.auth.api..", "com.sae.audit.api..",
+                    "com.sae.ai.api..", "com.sae.kb.api..", "com.sae.rule.api..",
+                    "com.sae.project.api.."))
             .allowEmptyShould(true);
 
     /** 保留：确保 domain 不依赖事务注解所在包之外的东西（上面 domainIsFrameworkFree 已覆盖）。 */

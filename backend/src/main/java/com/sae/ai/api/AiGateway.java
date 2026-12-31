@@ -27,6 +27,13 @@ public interface AiGateway {
      */
     F1RerankResult rerankF1(F1RerankCommand command);
 
+    /**
+     * F2 条款解读（单条条款 + 可选档案/规则摘要/补充说明 → 结构化解读 JSON）。
+     * 与 rerankF1 同套路：缓存（同版本条款 + 同档案）→ 预算护栏 → 失败不抛（返回 succeeded=false + degradeReason）；
+     * json 为模型原始输出，解析/Schema/引用校验由 interpret 模块做；写 ai_call_log（purpose=F2_INTERPRET）。
+     */
+    F2InterpretResult interpretF2(F2InterpretCommand command);
+
     /** 未调用模型但需落一条 ai_call_log（如阈值拒答/前置拒绝），status=REJECTED_INSUFFICIENT_EVIDENCE，返回 aiCallId。 */
     String recordSkipped(AiPurpose purpose, Long actorId, String requestExcerpt, String reason);
 }
